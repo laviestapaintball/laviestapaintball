@@ -1,11 +1,14 @@
 // Turnuva tablosu mantığı: saf fonksiyonlar, DOM veya Firebase bilgisi yok.
 //
-// Durum (State): { format, title, teams: string[2..64], winners: { "tur-maç": 0|1 }, updatedAt }
+// Durum (State): { format, title, teams: string[2..64], draw: number[], winners: { "tur-maç": 0|1 }, updatedAt }
+//
+// Takım numaraları sabittir: teams[i] her zaman (i+1). takımdır. Kura (draw) sadece tablodaki
+// yerleri belirler: draw[k] = tablonun k. yerindeki takımın numarası (0'dan). Kura yoksa draw = [0,1,2,…].
 //
 // Format 2 — tur tur eşleşme:
 //   Her turda takımlar sırayla ikişer eşleşir. Turdaki takım sayısı tekse SADECE 1 takım
 //   BAY geçer (rakipsiz, doğrudan sonraki tura çıkar):
-//     • İlk turda BAY'ı listedeki son takım alır.
+//     • İlk turda BAY'ı kuradaki son takım alır (kura yoksa listedeki son takım).
 //     • BAY geçen takım bir sonraki turun ilk maçına yerleşir; böylece hiçbir takım
 //       iki kez BAY geçmez.
 //   Örnek 11 takım: 5 maç + 1 BAY → 3 maç → 1 maç + 1 BAY → Final.
@@ -39,7 +42,7 @@ const structureCache = new Map();
 /**
  * Takım sayısına göre tablo yapısı (önbellekli):
  *   rounds[r] = { name, entrants, matches: [[srcA, srcB], ...], bye: src|null }
- *   src = { t } (ilk turdaki takım) veya { r, m } (r. turdaki m. maçın kazananı)
+ *   src = { t } (tablonun t. yeri, takımı kura belirler) veya { r, m } (r. turdaki m. maçın kazananı)
  *   consumer[r][m] = { r, i } — bu maçın kazananının oynayacağı sonraki maç (BAY turu atlanır)
  */
 export function getStructure(teamCount) {
@@ -87,9 +90,14 @@ export function matchNumber(state, round, index) {
   return n;
 }
 
+/** Tablonun k. yerindeki takımın numarası (kuraya göre). */
+function teamAtSlot(state, slot) {
+  return Array.isArray(state.draw) && state.draw.length === state.teams.length ? state.draw[slot] : slot;
+}
+
 function resolve(state, src) {
   if (!src) return null;
-  if ('t' in src) return src.t;
+  if ('t' in src) return teamAtSlot(state, src.t);
   return getWinner(state, src.r, src.m);
 }
 
@@ -175,32 +183,45 @@ function cleanTitle(title) {
   return s || DEFAULT_TITLE;
 }
 
-export function createTournament(names = [], title) {
+const identity = (count) => Array.from({ length: count }, (_, k) => k);
+
+/** Geçerli bir kura (0..count-1'in bir sıralaması) veya kurasız sıra. */
+export function cleanDraw(raw, count) {
+  if (!raw || typeof raw !== 'object' || Object.keys(raw).length !== count) return identity(count);
+  const list = Array.from({ length: count }, (_, k) => Number(raw[k]));
+  const valid = list.every((t) => Number.isInteger(t) && t >= 0 && t < count) && new Set(list).size === count;
+  return valid ? list : identity(count);
+}
+
+export function createTournament(names = [], title, draw) {
   const list = Array.isArray(names) ? names : [];
   const count = clampCount(list.length);
   return {
     format: FORMAT,
     title: cleanTitle(title),
     teams: Array.from({ length: count }, (_, i) => cleanName(list[i], i)),
+    draw: cleanDraw(draw, count),
     winners: {},
     updatedAt: Date.now(),
   };
 }
 
 /**
- * Takım listesini/başlığı günceller. Takım sayısı aynıysa sonuçlar korunur (ad düzeltme);
- * sayı değişirse eşleşmeler değiştiği için sonuçlar silinir. state null ise yeni turnuva.
+ * Takım listesini/başlığı/kurayı günceller. Takım sayısı ve kura aynıysa sonuçlar korunur
+ * (ad düzeltme); değişirse eşleşmeler değiştiği için sonuçlar silinir. state null ise yeni turnuva.
  */
-export function updateTeams(state, names, title) {
-  const fresh = createTournament(names, title);
+export function updateTeams(state, names, title, draw) {
+  const fresh = createTournament(names, title, draw);
   if (!state) return fresh;
-  const sameCount = fresh.teams.length === state.teams.length;
+  const oldDraw = cleanDraw(state.draw, state.teams.length);
+  const samePairings = fresh.teams.length === state.teams.length && fresh.draw.every((t, k) => t === oldDraw[k]);
   return {
     ...state,
     format: FORMAT,
     title: fresh.title,
     teams: fresh.teams,
-    winners: sameCount ? state.winners : {},
+    draw: fresh.draw,
+    winners: samePairings ? state.winners : {},
     updatedAt: fresh.updatedAt,
   };
 }
@@ -224,6 +245,7 @@ export function normalize(raw) {
     format: FORMAT,
     title: cleanTitle(raw.title),
     teams: Array.from({ length: count }, (_, i) => cleanName(raw.teams[i], i)),
+    draw: cleanDraw(raw.draw, count),
     winners: {},
     updatedAt: Number(raw.updatedAt) || 0,
   };

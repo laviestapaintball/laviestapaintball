@@ -2,9 +2,9 @@
 // Yerleşim (kart konumları, bağlantı çizgileri, yoğunluk) js/layout.js'te hesaplanır.
 import {
   DEFAULT_TITLE, getStructure, getMatchTeams, getByeTeam, getWinner, getWinnerSide, getChampion, matchId,
-} from './bracket.js?v=6';
-import { computeLayout, CANVAS_W } from './layout.js?v=6';
-import { createStore } from './store.js?v=6';
+} from './bracket.js?v=7';
+import { computeLayout, CANVAS_W } from './layout.js?v=7';
+import { createStore } from './store.js?v=7';
 
 const SCREEN_W = 1920;
 const SCREEN_H = 1080;

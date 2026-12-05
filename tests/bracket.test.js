@@ -4,7 +4,7 @@ import {
   MIN_TEAMS, MAX_TEAMS, FORMAT, getStructure, getRounds, matchId, matchNumber,
   createTournament, normalize, getMatchTeams, getByeTeam, getWinner, getWinnerSide,
   setWinner, clearResult, countDependents, getChampion, hasResults, shuffle,
-  updateTeams, resetResults,
+  updateTeams, resetResults, cleanDraw,
 } from '../js/bracket.js';
 
 const teamNames = (n) => Array.from({ length: n }, (_, i) => `T${i + 1}`);
@@ -180,4 +180,38 @@ test('shuffle keeps every element and does not mutate', () => {
   const arr = [1, 2, 3, 4, 5];
   assert.deepEqual([...shuffle(arr, rng(1))].sort(), [1, 2, 3, 4, 5]);
   assert.deepEqual(arr, [1, 2, 3, 4, 5]);
+});
+
+test('draw places teams in the bracket without renumbering them', () => {
+  // 5 teams, draw: slot 0 → team 3, slot 1 → team 0, slot 2 → team 4, slot 3 → team 1, slot 4 → team 2
+  const s = createTournament(teamNames(5), 'Kura', [3, 0, 4, 1, 2]);
+  assert.deepEqual(s.teams, teamNames(5)); // numbers stay as typed
+  assert.deepEqual(getMatchTeams(s, 0, 0), [3, 0]);
+  assert.deepEqual(getMatchTeams(s, 0, 1), [4, 1]);
+  assert.equal(getByeTeam(s, 0), 2);
+  const t = setWinner(s, 0, 0, 1);
+  assert.equal(getWinner(t, 0, 0), 0);
+  assert.deepEqual(getMatchTeams(t, 1, 0), [2, 0]); // bye team plays the first match of the next round
+  assert.notEqual(getChampion(playAll(s)), null);
+});
+
+test('cleanDraw accepts permutations only', () => {
+  assert.deepEqual(cleanDraw([2, 0, 1], 3), [2, 0, 1]);
+  assert.deepEqual(cleanDraw({ 0: 2, 1: 0, 2: 1 }, 3), [2, 0, 1]); // Firebase may return objects
+  assert.deepEqual(cleanDraw([0, 0, 1], 3), [0, 1, 2]);
+  assert.deepEqual(cleanDraw([0, 1], 3), [0, 1, 2]);
+  assert.deepEqual(cleanDraw([0, 1, 2, 3], 3), [0, 1, 2]);
+  assert.deepEqual(cleanDraw(undefined, 3), [0, 1, 2]);
+});
+
+test('normalize keeps a valid draw and falls back to list order', () => {
+  assert.deepEqual(normalize({ teams: teamNames(3), draw: [1, 2, 0], format: FORMAT }).draw, [1, 2, 0]);
+  assert.deepEqual(normalize({ teams: teamNames(3), draw: [1, 1, 0], format: FORMAT }).draw, [0, 1, 2]);
+  assert.deepEqual(normalize({ teams: teamNames(3) }).draw, [0, 1, 2]);
+});
+
+test('updateTeams keeps results only when the count and the draw stay the same', () => {
+  const played = playAll(createTournament(teamNames(5), 'X', [4, 3, 2, 1, 0]));
+  assert.deepEqual(updateTeams(played, ['Yeni', ...teamNames(5).slice(1)], 'X', [4, 3, 2, 1, 0]).winners, played.winners);
+  assert.deepEqual(updateTeams(played, teamNames(5), 'X', [0, 1, 2, 3, 4]).winners, {});
 });

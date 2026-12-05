@@ -3,8 +3,8 @@ import {
   MIN_TEAMS, MAX_TEAMS, DEFAULT_TITLE, getStructure, getRounds, matchId, matchNumber,
   getMatchTeams, getByeTeam, getWinnerSide, setWinner, clearResult, countDependents,
   getChampion, hasResults, shuffle, updateTeams, resetResults,
-} from './bracket.js?v=6';
-import { createStore } from './store.js?v=6';
+} from './bracket.js?v=7';
+import { createStore } from './store.js?v=7';
 
 const DEFAULT_ROWS = 8;
 // Firebase yazmayı önce bu telefonda uygular, sunucu onayı internet gelince gelir.
@@ -25,6 +25,9 @@ let activeRound = null; // seçili sekme; null = ilk veride otomatik seç
 // Düzenlenen takım listesi. from = satırın kayıtlı listedeki sırası (yeni satırsa null);
 // kaydederken sıralar değiştiyse eşleşmeler de değişmiş demektir.
 let formRows = [];
+// Kura Çek'ten sonra satırların tablodaki sırası (kaydedilene kadar). Liste sırası, yani
+// takım numaraları, kurayla değişmez.
+let drawOrder = null;
 let formDirty = false; // admin formu düzenlerken gelen veri formu ezmesin
 let busy = false;
 let toastTimer;
@@ -215,18 +218,38 @@ function render() {
 }
 
 // ── Takım listesi ───────────────────────────────────────────────────────────
-/** Adı girilmiş satırlar (boş satırlar sayılmaz). */
+/** Adı girilmiş satırlar (boş satırlar sayılmaz). Satır nesnelerinin kendisi döner. */
 function filledRows() {
-  return formRows.map((row) => ({ ...row, name: row.name.trim() })).filter((row) => row.name);
+  return formRows.filter((row) => row.name.trim());
 }
 
-const nameKey = (name) => name.toLocaleLowerCase('tr').replace(/\s+/g, ' ');
+const nameOf = (row) => row.name.trim();
+const nameKey = (name) => name.trim().toLocaleLowerCase('tr').replace(/\s+/g, ' ');
 
 /** Birden fazla satırda geçen takım adları. */
 function duplicateNames(rows) {
   const seen = new Map();
   for (const row of rows) seen.set(nameKey(row.name), (seen.get(nameKey(row.name)) ?? 0) + 1);
-  return rows.filter((row) => seen.get(nameKey(row.name)) > 1).map((row) => row.name);
+  return rows.filter((row) => seen.get(nameKey(row.name)) > 1).map(nameOf);
+}
+
+/**
+ * Satırların tablodaki sırası: yeni kura varsa o, yoksa kayıtlı kura (silinen takımlar çıkar,
+ * yeni eklenenler sona girer), turnuva yoksa liste sırası.
+ */
+function slotOrder(rows) {
+  let base = rows;
+  if (drawOrder) {
+    base = drawOrder;
+  } else if (state) {
+    const byTeam = new Map(formRows.filter((row) => row.from !== null).map((row) => [row.from, row]));
+    base = state.draw.map((team) => byTeam.get(team));
+  }
+  const order = base.filter((row) => row && rows.includes(row));
+  rows.forEach((row) => {
+    if (!order.includes(row)) order.push(row);
+  });
+  return order;
 }
 
 function renderSummary() {
@@ -239,13 +262,13 @@ function renderSummary() {
   } else {
     const { rounds } = getStructure(n);
     let text = ` · ${rounds.length} tur · ${n - 1} maç`;
-    if (n % 2 === 1) text += ` · ilk turda son sıradaki takım (${rows[n - 1].name}) BAY geçer`;
+    if (n % 2 === 1) text += ` · ilk turda BAY: ${nameOf(slotOrder(rows)[n - 1])}`;
     else if (rounds.some((round) => round.bye)) text += ' · tek sayıda takım kalan turlarda 1 takım BAY geçer';
     summary.append(el('strong', '', `${n} takım`), text);
   }
   const dupes = new Set(duplicateNames(rows).map(nameKey));
   $('teamList').querySelectorAll('input').forEach((input, i) => {
-    input.classList.toggle('is-duplicate', dupes.has(nameKey(formRows[i].name.trim())));
+    input.classList.toggle('is-duplicate', dupes.has(nameKey(formRows[i].name)));
   });
   $('addTeamBtn').disabled = busy || formRows.length >= MAX_TEAMS;
 }
@@ -314,6 +337,7 @@ function fillForm(s) {
     : Array.from({ length: DEFAULT_ROWS }, () => ({ name: '', from: null }));
   $('eventName').value = s && s.title !== DEFAULT_TITLE ? s.title : '';
   formDirty = false;
+  drawOrder = null;
   $('teamsHint').textContent = '';
   renderTeamList();
 }
@@ -375,7 +399,7 @@ function undoMatch(r, i) {
 
 async function saveTeams() {
   const rows = filledRows();
-  const names = rows.map((row) => row.name);
+  const names = rows.map(nameOf);
   if (names.length < MIN_TEAMS) {
     toast(`En az ${MIN_TEAMS} takım adı gir`, true);
     return;
@@ -391,11 +415,14 @@ async function saveTeams() {
   }
   const title = $('eventName').value;
   const starting = !state;
-  let next = updateTeams(state, names, title);
-  // Bir takımın sırası değiştiyse (ekleme/çıkarma/kura) eşleşmeler de değişir.
-  const pairingsChange = Boolean(state) && (names.length !== state.teams.length || rows.some((row, i) => row.from !== i));
+  // draw[k] = tablonun k. yerindeki takımın numarası.
+  const draw = slotOrder(rows).map((row) => rows.indexOf(row));
+  let next = updateTeams(state, names, title, draw);
+  // Tablodaki herhangi bir yerde başka takım varsa (ekleme/çıkarma/kura) eşleşmeler değişmiştir.
+  const pairingsChange = Boolean(state) && (names.length !== state.teams.length || draw.some((team, k) => rows[team].from !== state.draw[k]));
   if (pairingsChange && hasResults(state)) {
-    const msg = `Takım listesi değişti (${state.teams.length} → ${names.length} takım). Eşleşmeler yeniden kurulacak ve girilen tüm maç sonuçları silinecek. Devam edilsin mi?`;
+    const what = names.length !== state.teams.length ? `Takım sayısı değişti (${state.teams.length} → ${names.length})` : 'Eşleşmeler değişti';
+    const msg = `${what}. Tablo yeniden kurulacak ve girilen tüm maç sonuçları silinecek. Devam edilsin mi?`;
     if (!confirm(msg)) return;
     next = resetResults(next);
   }
@@ -412,16 +439,22 @@ async function saveTeams() {
   }
 }
 
+/** Kura: takım numaraları (liste sırası) aynı kalır, sadece kimin kimle oynayacağı değişir. */
 function drawLots() {
   const rows = filledRows();
   if (rows.length < MIN_TEAMS) {
     toast('Kura için en az 2 takım adı gir', true);
     return;
   }
-  formRows = shuffle(rows);
+  drawOrder = shuffle(rows);
   markDirty();
-  renderTeamList();
-  $('teamsHint').textContent = 'Kura çekildi. Uygunsa kaydet.';
+  renderSummary();
+  const order = slotOrder(rows);
+  const label = (row) => `${pad(rows.indexOf(row) + 1)} ${nameOf(row)}`;
+  const pairs = [];
+  for (let k = 0; k + 1 < order.length; k += 2) pairs.push(`${label(order[k])} – ${label(order[k + 1])}`);
+  if (order.length % 2 === 1) pairs.push(`BAY: ${label(order[order.length - 1])}`);
+  $('teamsHint').textContent = `Kura çekildi, kaydedince geçerli olur. İlk tur: ${pairs.join(' · ')}`;
 }
 
 function resetAllResults() {
