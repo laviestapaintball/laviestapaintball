@@ -1,10 +1,11 @@
 // Canlı ekran: sadece okur, her veri değişikliğinde tabloyu günceller.
 // Yerleşim (kart konumları, bağlantı çizgileri, yoğunluk) js/layout.js'te hesaplanır.
 import {
-  DEFAULT_TITLE, getStructure, getMatchTeams, getByeTeam, getWinner, getWinnerSide, getChampion, matchId,
-} from './bracket.js?v=7';
-import { computeLayout, CANVAS_W } from './layout.js?v=7';
-import { createStore } from './store.js?v=7';
+  DEFAULT_TITLE, getStructure, getMatchTeams, getByeTeam, getWinner, getWinnerSide, getChampion,
+  getResultKind, isWithdrawn,
+} from './bracket.js?v=8';
+import { computeLayout, CANVAS_W } from './layout.js?v=8';
+import { createStore } from './store.js?v=8';
 
 const SCREEN_W = 1920;
 const SCREEN_H = 1080;
@@ -129,32 +130,40 @@ function setRow(row, state, team, label, cls) {
   if (row.li.className !== cls) row.li.className = cls; // aynı sınıf = animasyon tekrar etmez
 }
 
+const OUT_CLASS = ' team--lost team--withdrawn'; // çekilen takım: üstü kırmızı çizili
+
 function updateCard(card, state) {
   if (card.kind === 'bye') {
     const team = state ? getByeTeam(state, card.round) : null;
-    setRow(card.rows[0], state, team, '—', team !== null ? 'team' : 'team team--empty');
+    const out = Boolean(state) && isWithdrawn(state, team);
+    setRow(card.rows[0], state, team, '—', team === null ? 'team team--empty' : out ? `team${OUT_CLASS}` : 'team');
     setRow(card.rows[1], state, null, 'BAY', 'team team--empty team--bye');
     card.rows.forEach((row) => row.mark.replaceChildren());
     card.el.className = card.el.className.replace(/ match--(ready|waiting|bye)/g, '') + ' match--bye';
-    card.status.textContent = team !== null ? 'Geçti' : 'Bekleniyor';
+    card.status.textContent = team === null ? 'Bekleniyor' : out ? 'Çekildi' : 'Geçti';
     return;
   }
   const teams = state ? getMatchTeams(state, card.round, card.index) : [null, null];
   const known = teams.map((t) => t !== null && Boolean(state));
   const side = state ? getWinnerSide(state, card.round, card.index) : null;
+  const kind = state ? getResultKind(state, card.round, card.index) : null;
   const decided = side !== null && known[0] && known[1];
   card.rows.forEach((row, s) => {
+    // Çekilmeden önce oynanmış maçta takım normal gösterilir; sonrasında üstü çizili.
+    const out = known[s] && kind !== 'played' && isWithdrawn(state, teams[s]);
     let cls = 'team';
     if (!known[s]) cls += ' team--empty';
+    else if (out) cls += OUT_CLASS;
     else if (decided) cls += side === s ? ' team--won' : ' team--lost';
     setRow(row, state, known[s] ? teams[s] : null, '—', cls);
     row.mark.replaceChildren();
-    if (known[s] && decided) row.mark.append(el('span', 'sr-only', side === s ? 'Kazandı' : 'Elendi'));
+    if (out) row.mark.append(el('span', 'sr-only', 'Çekildi'));
+    else if (known[s] && decided) row.mark.append(el('span', 'sr-only', side === s ? 'Kazandı' : 'Elendi'));
   });
   const ready = known[0] && known[1] && !decided;
   const base = card.el.className.replace(/ match--(ready|waiting|bye)/g, '');
   card.el.className = base + (ready ? ' match--ready' : decided ? '' : ' match--waiting');
-  card.status.textContent = ready ? 'Hazır' : decided ? '' : 'Bekleniyor';
+  card.status.textContent = ready ? 'Hazır' : kind === 'walkover' ? 'Hükmen' : decided ? '' : 'Bekleniyor';
 }
 
 function advanced(state, key) {
@@ -171,7 +180,7 @@ function nextReadyMatch(state) {
     for (let i = 0; i < rounds[r].matches.length; i++) {
       number++;
       const [a, b] = getMatchTeams(state, r, i);
-      if (a !== null && b !== null && !(matchId(r, i) in state.winners)) return number;
+      if (a !== null && b !== null && getWinnerSide(state, r, i) === null) return number;
     }
   }
   return null;
@@ -205,7 +214,8 @@ function update(state) {
     fitChampionName();
     $('factEvent').textContent = title;
     $('factFinal').textContent = `Maç ${finalNumber}`;
-    $('factRunnerUp').textContent = state.teams[champ === a ? b : a];
+    const runnerUp = champ === a ? b : a;
+    $('factRunnerUp').textContent = `${state.teams[runnerUp]}${isWithdrawn(state, runnerUp) ? ' (çekildi)' : ''}`;
   }
 
   if (!state) setNextInfo(['Takımlar yakında açıklanacak']);

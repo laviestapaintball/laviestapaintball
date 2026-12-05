@@ -5,7 +5,7 @@
 // sola, alt oyuncusununki sağa çizilir. Her tur bir sütundur. İlk tur kartları (yapraklar)
 // eşit aralıkla dizilir; üst turdaki her kart çocuklarının tam ortasına yerleşir.
 
-import { getStructure } from './bracket.js?v=7';
+import { getStructure } from './bracket.js?v=8';
 
 export const CANVAS_W = 1920;
 const SIDE_PAD = 56;

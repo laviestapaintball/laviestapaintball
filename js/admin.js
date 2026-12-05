@@ -1,10 +1,11 @@
 // Admin paneli: giriş, takım listesi (ekle/çıkar), kazanan seçimi, geri alma, sıfırlama.
 import {
   MIN_TEAMS, MAX_TEAMS, DEFAULT_TITLE, getStructure, getRounds, matchId, matchNumber,
-  getMatchTeams, getByeTeam, getWinnerSide, setWinner, clearResult, countDependents,
-  getChampion, hasResults, shuffle, updateTeams, resetResults,
-} from './bracket.js?v=7';
-import { createStore } from './store.js?v=7';
+  getMatchTeams, getByeTeam, getWinner, getWinnerSide, getResultKind, setWinner, clearResult,
+  countDependents, getChampion, hasResults, shuffle, updateTeams, resetResults,
+  isWithdrawn, setWithdrawn, countRestoreLoss,
+} from './bracket.js?v=8';
+import { createStore } from './store.js?v=8';
 
 const DEFAULT_ROWS = 8;
 // Firebase yazmayı önce bu telefonda uygular, sunucu onayı internet gelince gelir.
@@ -71,7 +72,7 @@ function firstOpenRound(s) {
   for (let r = 0; r < rounds.length; r++) {
     for (let i = 0; i < rounds[r].matches; i++) {
       const [a, b] = getMatchTeams(s, r, i);
-      if (a !== null && b !== null && !(matchId(r, i) in s.winners)) return r;
+      if (a !== null && b !== null && getWinnerSide(s, r, i) === null) return r;
     }
   }
   return rounds.length - 1;
@@ -94,17 +95,25 @@ function renderTabs(rounds) {
   });
 }
 
-function teamButton(r, i, side, teams, winnerSide, playable) {
+function teamButton(r, i, side, teams, winnerSide, playable, kind) {
   const t = teams[side];
   const has = t !== null;
   const decided = winnerSide !== null && playable;
+  // Çekilmeden önce oynanmış maçta takım normal görünür; sonraki maçlarında üstü çizili.
+  const out = has && kind !== 'played' && isWithdrawn(state, t);
+  const won = decided && winnerSide === side;
   const btn = el('button', 'adm-team');
   btn.type = 'button';
   btn.append(el('span', 'adm-team__seed', has ? pad(t + 1) : '—'));
   btn.append(el('span', 'adm-team__name', has ? state.teams[t] : '—'));
-  btn.append(el('span', 'adm-team__result', decided && has ? (winnerSide === side ? 'KAZANDI' : 'ELENDİ') : ''));
+  let result = '';
+  if (out) result = 'ÇEKİLDİ';
+  else if (decided && has) result = won ? (kind === 'walkover' ? 'HÜKMEN' : 'KAZANDI') : 'ELENDİ';
+  btn.append(el('span', 'adm-team__result', result));
   if (!has) btn.classList.add('adm-team--empty');
-  else if (decided) btn.classList.add(winnerSide === side ? 'adm-team--won' : 'adm-team--lost');
+  else if (out) btn.classList.add('adm-team--lost');
+  else if (decided) btn.classList.add(won ? 'adm-team--won' : 'adm-team--lost');
+  playable = playable && kind !== 'walkover'; // hükmen maç tıklanmaz
   btn.disabled = busy || !playable;
   if (playable) {
     btn.setAttribute('aria-label', `${state.teams[t]} kazandı olarak işaretle`);
@@ -116,20 +125,23 @@ function teamButton(r, i, side, teams, winnerSide, playable) {
 /** Turda takım sayısı tekse: rakipsiz geçen takımın kartı (tıklanmaz). */
 function byeCard(r, rounds) {
   const team = getByeTeam(state, r);
+  const out = isWithdrawn(state, team);
   const article = el('article', 'adm-match adm-match--bye');
   article.dataset.state = 'bye';
   const head = el('header', 'adm-match__head');
   head.append(el('h3', '', 'BAY'));
-  head.append(el('span', 'adm-match__status adm-match__status--muted', team !== null ? 'Rakipsiz geçti' : 'Bekleniyor'));
+  head.append(el('span', 'adm-match__status adm-match__status--muted', team === null ? 'Bekleniyor' : out ? 'Takım çekildi' : 'Rakipsiz geçti'));
   const list = el('div', 'adm-match__teams');
-  const row = (seed, name, empty) => {
-    const div = el('div', `adm-team adm-team--static${empty ? ' adm-team--empty' : ''}`);
-    div.append(el('span', 'adm-team__seed', seed), el('span', 'adm-team__name', name), el('span', 'adm-team__result', ''));
+  const row = (seed, name, cls, result = '') => {
+    const div = el('div', `adm-team adm-team--static${cls}`);
+    div.append(el('span', 'adm-team__seed', seed), el('span', 'adm-team__name', name), el('span', 'adm-team__result', result));
     return div;
   };
   list.append(
-    row(team !== null ? pad(team + 1) : '—', team !== null ? state.teams[team] : 'Önceki maç bekleniyor', team === null),
-    row('', r + 1 === rounds.length - 1 ? `Doğrudan finale geçer (Maç ${pad(matchNumber(state, r + 1, 0))})` : `Sonraki maçı: Maç ${pad(matchNumber(state, r + 1, 0))}`, true),
+    team === null
+      ? row('—', 'Önceki maç bekleniyor', ' adm-team--empty')
+      : row(pad(team + 1), state.teams[team], out ? ' adm-team--lost' : '', out ? 'ÇEKİLDİ' : ''),
+    row('', r + 1 === rounds.length - 1 ? `Doğrudan finale geçer (Maç ${pad(matchNumber(state, r + 1, 0))})` : `Sonraki maçı: Maç ${pad(matchNumber(state, r + 1, 0))}`, ' adm-team--empty'),
   );
   article.append(head, list);
   return article;
@@ -149,6 +161,7 @@ function renderPanel(rounds) {
   for (let i = 0; i < round.matches; i++) {
     const teams = getMatchTeams(state, r, i);
     const winnerSide = getWinnerSide(state, r, i);
+    const kind = getResultKind(state, r, i);
     const playable = teams[0] !== null && teams[1] !== null;
     const decided = playable && winnerSide !== null;
     if (decided) decidedCount++;
@@ -159,16 +172,16 @@ function renderPanel(rounds) {
 
     const head = el('header', 'adm-match__head');
     head.append(el('h3', '', `Maç ${pad(matchNumber(state, r, i))}`));
-    const statusText = decided ? 'Tamamlandı' : playable ? 'Kazananı seçin' : 'Bekleniyor';
+    const statusText = kind === 'walkover' ? 'Hükmen (rakip çekildi)' : decided ? 'Tamamlandı' : playable ? 'Kazananı seçin' : 'Bekleniyor';
     const status = el('span', 'adm-match__status', statusText);
-    if (!decided && !playable) status.classList.add('adm-match__status--muted');
+    if (kind === 'walkover' || (!decided && !playable)) status.classList.add('adm-match__status--muted');
     head.append(status);
 
     const list = el('div', 'adm-match__teams');
-    [0, 1].forEach((s) => list.append(teamButton(r, i, s, teams, winnerSide, playable)));
+    [0, 1].forEach((s) => list.append(teamButton(r, i, s, teams, winnerSide, playable, kind)));
     article.append(head, list);
 
-    if (decided) {
+    if (decided && kind === 'played') {
       const foot = el('footer', 'adm-match__foot');
       const undo = el('button', 'adm-undo');
       undo.type = 'button';
@@ -218,6 +231,16 @@ function render() {
 }
 
 // ── Takım listesi ───────────────────────────────────────────────────────────
+/** Kayıtlı turnuvada çekildi olarak işaretlenmiş takımın satırı mı? */
+function isOutRow(row) {
+  return Boolean(state) && row.from !== null && isWithdrawn(state, row.from);
+}
+
+/** Turnuva başladı mı (en az bir maç sonucu girildi)? Başladıysa × takımı siler değil, çeker. */
+function tournamentStarted() {
+  return Boolean(state) && hasResults(state);
+}
+
 /** Adı girilmiş satırlar (boş satırlar sayılmaz). Satır nesnelerinin kendisi döner. */
 function filledRows() {
   return formRows.filter((row) => row.name.trim());
@@ -264,6 +287,8 @@ function renderSummary() {
     let text = ` · ${rounds.length} tur · ${n - 1} maç`;
     if (n % 2 === 1) text += ` · ilk turda BAY: ${nameOf(slotOrder(rows)[n - 1])}`;
     else if (rounds.some((round) => round.bye)) text += ' · tek sayıda takım kalan turlarda 1 takım BAY geçer';
+    const outCount = rows.filter(isOutRow).length;
+    if (outCount) text += ` · ${outCount} takım çekildi`;
     summary.append(el('strong', '', `${n} takım`), text);
   }
   const dupes = new Set(duplicateNames(rows).map(nameKey));
@@ -296,13 +321,27 @@ function renderTeamList(focusIndex = null) {
         else list.querySelectorAll('input')[i + 1]?.focus();
       }
     });
-    const remove = el('button', 'adm-teamrow__remove');
-    remove.type = 'button';
-    remove.innerHTML = REMOVE_ICON; // sabit ikon
-    remove.setAttribute('aria-label', `${i + 1}. takımı çıkar`);
-    remove.disabled = busy || formRows.length <= MIN_TEAMS;
-    remove.addEventListener('click', () => removeTeam(i));
-    li.append(input, remove);
+    if (isOutRow(row)) {
+      // Çekilen takım: × yerine "Çekildi" etiketi; dokununca geri alma sorulur.
+      li.classList.add('adm-teamrow--out');
+      const restore = el('button', 'adm-teamrow__restore');
+      restore.type = 'button';
+      restore.innerHTML = UNDO_ICON; // sabit ikon
+      restore.prepend(el('span', '', 'Çekildi'));
+      restore.title = 'Geri al: takım turnuvaya dönsün';
+      restore.setAttribute('aria-label', `${row.name.trim()} çekildi. Geri al`);
+      restore.disabled = busy;
+      restore.addEventListener('click', () => restoreTeam(row));
+      li.append(input, restore);
+    } else {
+      const remove = el('button', 'adm-teamrow__remove');
+      remove.type = 'button';
+      remove.innerHTML = REMOVE_ICON; // sabit ikon
+      remove.setAttribute('aria-label', `${i + 1}. takımı çıkar`);
+      remove.disabled = busy || (formRows.length <= MIN_TEAMS && !(tournamentStarted() && row.from !== null));
+      remove.addEventListener('click', () => removeTeam(i));
+      li.append(input, remove);
+    }
     list.append(li);
   });
   renderSummary();
@@ -320,10 +359,57 @@ function addTeam() {
 }
 
 function removeTeam(i) {
+  const row = formRows[i];
+  // Turnuva ortasında kayıtlı bir takımı silmek tabloyu bozar: takım "çekildi" sayılır.
+  if (tournamentStarted() && row.from !== null) {
+    withdrawTeam(row);
+    return;
+  }
   if (formRows.length <= MIN_TEAMS) return;
   formRows.splice(i, 1);
   markDirty();
   renderTeamList();
+}
+
+/** Takımın oynanmış bir maçta elenip elenmediği. */
+function isEliminated(team) {
+  const { rounds } = getStructure(state.teams.length);
+  return rounds.some((round, r) => round.matches.some((_, i) => {
+    const teams = getMatchTeams(state, r, i);
+    return teams.includes(team) && getResultKind(state, r, i) === 'played' && getWinner(state, r, i) !== team;
+  }));
+}
+
+async function withdrawTeam(row) {
+  const team = row.from;
+  const name = state.teams[team];
+  if (getChampion(state) !== null) {
+    toast('Turnuva bitti, takım çekilemez. Tablodan silmek için önce sonuçları sıfırla.', true);
+    return;
+  }
+  if (isEliminated(team)) {
+    toast(`${name} zaten elendi, çekmeye gerek yok. Tablodan tamamen silmek için önce sonuçları sıfırla.`, true);
+    return;
+  }
+  const stillIn = state.teams.filter((_, t) => t !== team && !isWithdrawn(state, t) && !isEliminated(t)).length;
+  if (stillIn === 0) {
+    toast('Turnuvada oynayan başka takım kalmıyor, bu takım çekilemez.', true);
+    return;
+  }
+  const ok = confirm(`${name} turnuvadan çekilsin mi?\n\nTablo bozulmaz: ${name} oynayacağı maçlarda hükmen kaybeder, rakibi maçı oynamadan bir üst tura geçer (BAY gibi). Girilmiş sonuçlar silinmez. İstersen sonra geri alabilirsin.`);
+  if (!ok) return;
+  const saved = await save(setWithdrawn(state, team, true), `${name} çekildi, rakibi hükmen geçer`);
+  if (saved) renderTeamList();
+}
+
+async function restoreTeam(row) {
+  const team = row.from;
+  const name = state.teams[team];
+  const loss = countRestoreLoss(state, team);
+  const extra = loss ? ` Hükmen sonuçlara bağlı ${loss} maç sonucu silinecek.` : '';
+  if (!confirm(`${name} turnuvaya geri dönsün mü? Hükmen verilen maçları tekrar oynanacak.${extra}`)) return;
+  const saved = await save(setWithdrawn(state, team, false), `${name} turnuvaya geri döndü`);
+  if (saved) renderTeamList();
 }
 
 function markDirty() {
@@ -417,7 +503,8 @@ async function saveTeams() {
   const starting = !state;
   // draw[k] = tablonun k. yerindeki takımın numarası.
   const draw = slotOrder(rows).map((row) => rows.indexOf(row));
-  let next = updateTeams(state, names, title, draw);
+  const withdrawn = rows.map((row, i) => (isOutRow(row) ? i : -1)).filter((i) => i >= 0);
+  let next = updateTeams(state, names, title, draw, withdrawn);
   // Tablodaki herhangi bir yerde başka takım varsa (ekleme/çıkarma/kura) eşleşmeler değişmiştir.
   const pairingsChange = Boolean(state) && (names.length !== state.teams.length || draw.some((team, k) => rows[team].from !== state.draw[k]));
   if (pairingsChange && hasResults(state)) {

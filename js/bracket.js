@@ -1,6 +1,7 @@
 // Turnuva tablosu mantığı: saf fonksiyonlar, DOM veya Firebase bilgisi yok.
 //
-// Durum (State): { format, title, teams: string[2..64], draw: number[], winners: { "tur-maç": 0|1 }, updatedAt }
+// Durum (State): { format, title, teams: string[2..64], draw: number[], withdrawn: number[],
+//                  winners: { "tur-maç": 0|1 }, updatedAt }
 //
 // Takım numaraları sabittir: teams[i] her zaman (i+1). takımdır. Kura (draw) sadece tablodaki
 // yerleri belirler: draw[k] = tablonun k. yerindeki takımın numarası (0'dan). Kura yoksa draw = [0,1,2,…].
@@ -12,6 +13,12 @@
 //     • BAY geçen takım bir sonraki turun ilk maçına yerleşir; böylece hiçbir takım
 //       iki kez BAY geçmez.
 //   Örnek 11 takım: 5 maç + 1 BAY → 3 maç → 1 maç + 1 BAY → Final.
+//
+// Çekilen takım (withdrawn): turnuva ortasında gelemeyen takım tabloda kalır ama oynamaz.
+// Rakibi o maçı oynamadan (hükmen) kazanır, tıpkı BAY gibi bir üst tura geçer. Hükmen
+// sonuçlar kaydedilmez, her an çekilen listesinden türetilir; çekilmeden önce oynanmış maçların
+// sonuçları aynen kalır. İki takım da çekildiyse üstteki (çekilmiş olarak) ilerler ve bir
+// sonraki rakibi hükmen kazanır; böylece en az bir takım oynadığı sürece şampiyon hep oynayan takımdır.
 //
 // Üst turların takımları kaydedilmez, her zaman kazananlardan türetilir.
 
@@ -113,17 +120,43 @@ export function getByeTeam(state, round) {
   return resolve(state, getStructure(state.teams.length).rounds[round]?.bye ?? null);
 }
 
-/** Girilmiş kazanan taraf (0/1) veya null. */
-export function getWinnerSide(state, round, index) {
+export function isWithdrawn(state, team) {
+  return team !== null && Array.isArray(state.withdrawn) && state.withdrawn.includes(team);
+}
+
+/** Girilmiş (oynanmış) kazanan taraf veya null. */
+function playedSide(state, round, index) {
   const side = state.winners[matchId(round, index)];
   return side === 0 || side === 1 ? side : null;
 }
 
+/** Hükmen kazanan taraf: iki takım da belliyse ve biri (ya da ikisi) çekildiyse. */
+function walkoverSide(state, teams) {
+  const [a, b] = teams;
+  if (a === null || b === null) return null;
+  const wa = isWithdrawn(state, a);
+  const wb = isWithdrawn(state, b);
+  if (!wa && !wb) return null;
+  return wa && !wb ? 1 : 0;
+}
+
+/** Kazanan taraf (0/1): oynanmış sonuç, yoksa hükmen sonuç; ikisi de yoksa null. */
+export function getWinnerSide(state, round, index) {
+  return playedSide(state, round, index) ?? walkoverSide(state, getMatchTeams(state, round, index));
+}
+
+/** 'played' (sonuç girildi), 'walkover' (rakip çekildi, hükmen) veya null (henüz yok). */
+export function getResultKind(state, round, index) {
+  if (playedSide(state, round, index) !== null) return 'played';
+  return walkoverSide(state, getMatchTeams(state, round, index)) !== null ? 'walkover' : null;
+}
+
 /** Maçı kazanan takımın indeksi veya null. */
 export function getWinner(state, round, index) {
-  const side = getWinnerSide(state, round, index);
+  const teams = getMatchTeams(state, round, index);
+  const side = playedSide(state, round, index) ?? walkoverSide(state, teams);
   if (side === null) return null;
-  return getMatchTeams(state, round, index)[side] ?? null;
+  return teams[side] ?? null;
 }
 
 /** Bu maçın kazananının sonraki turlarda oynayacağı maçların kimlikleri (sırayla). */
@@ -164,9 +197,41 @@ export function clearResult(state, round, index) {
   return { ...state, winners, updatedAt: Date.now() };
 }
 
+/** Şampiyon takım; final bitmediyse (veya finaldeki iki takım da çekildiyse) null. */
 export function getChampion(state) {
-  const { rounds } = getStructure(state.teams.length);
-  return getWinner(state, rounds.length - 1, 0);
+  const final = getStructure(state.teams.length).rounds.length - 1;
+  const champ = getWinner(state, final, 0);
+  // Finali oynayıp kazanan takım sonradan çekildi işaretlense de şampiyondur.
+  if (champ !== null && isWithdrawn(state, champ) && getResultKind(state, final, 0) !== 'played') return null;
+  return champ;
+}
+
+/**
+ * Takımı çekildi olarak işaretler (on=true) ya da geri alır. Geri alınca bazı hükmen maçların
+ * sonucu değişir (artık oynanması gerekir); onlara bağlı girilmiş sonraki sonuçlar silinir.
+ */
+export function setWithdrawn(state, team, on) {
+  if (!Number.isInteger(team) || team < 0 || team >= state.teams.length) throw new Error('Geçersiz takım');
+  const list = new Set(state.withdrawn ?? []);
+  if (on) list.add(team);
+  else list.delete(team);
+  const next = { ...state, withdrawn: [...list].sort((a, b) => a - b), winners: { ...state.winners }, updatedAt: Date.now() };
+  if (!on) {
+    getStructure(state.teams.length).rounds.forEach((round, r) => {
+      round.matches.forEach((_, i) => {
+        if (playedSide(state, r, i) !== null) return;
+        if (getWinner(state, r, i) !== getWinner(next, r, i)) {
+          downstream(next, r, i).forEach((id) => delete next.winners[id]);
+        }
+      });
+    });
+  }
+  return next;
+}
+
+/** Çekilen takım geri alınırsa silinecek girilmiş sonuç sayısı. */
+export function countRestoreLoss(state, team) {
+  return Object.keys(state.winners).length - Object.keys(setWithdrawn(state, team, false).winners).length;
 }
 
 export function hasResults(state) {
@@ -185,6 +250,13 @@ function cleanTitle(title) {
 
 const identity = (count) => Array.from({ length: count }, (_, k) => k);
 
+/** Geçerli çekilen takım listesi (sıralı, tekrarsız, aralıkta). */
+export function cleanWithdrawn(raw, count) {
+  if (!raw || typeof raw !== 'object') return [];
+  const list = Object.values(raw).map(Number).filter((t) => Number.isInteger(t) && t >= 0 && t < count);
+  return [...new Set(list)].sort((a, b) => a - b);
+}
+
 /** Geçerli bir kura (0..count-1'in bir sıralaması) veya kurasız sıra. */
 export function cleanDraw(raw, count) {
   if (!raw || typeof raw !== 'object' || Object.keys(raw).length !== count) return identity(count);
@@ -193,7 +265,7 @@ export function cleanDraw(raw, count) {
   return valid ? list : identity(count);
 }
 
-export function createTournament(names = [], title, draw) {
+export function createTournament(names = [], title, draw, withdrawn) {
   const list = Array.isArray(names) ? names : [];
   const count = clampCount(list.length);
   return {
@@ -201,6 +273,7 @@ export function createTournament(names = [], title, draw) {
     title: cleanTitle(title),
     teams: Array.from({ length: count }, (_, i) => cleanName(list[i], i)),
     draw: cleanDraw(draw, count),
+    withdrawn: cleanWithdrawn(withdrawn, count),
     winners: {},
     updatedAt: Date.now(),
   };
@@ -210,8 +283,8 @@ export function createTournament(names = [], title, draw) {
  * Takım listesini/başlığı/kurayı günceller. Takım sayısı ve kura aynıysa sonuçlar korunur
  * (ad düzeltme); değişirse eşleşmeler değiştiği için sonuçlar silinir. state null ise yeni turnuva.
  */
-export function updateTeams(state, names, title, draw) {
-  const fresh = createTournament(names, title, draw);
+export function updateTeams(state, names, title, draw, withdrawn) {
+  const fresh = createTournament(names, title, draw, withdrawn);
   if (!state) return fresh;
   const oldDraw = cleanDraw(state.draw, state.teams.length);
   const samePairings = fresh.teams.length === state.teams.length && fresh.draw.every((t, k) => t === oldDraw[k]);
@@ -221,6 +294,7 @@ export function updateTeams(state, names, title, draw) {
     title: fresh.title,
     teams: fresh.teams,
     draw: fresh.draw,
+    withdrawn: fresh.withdrawn,
     winners: samePairings ? state.winners : {},
     updatedAt: fresh.updatedAt,
   };
@@ -246,6 +320,7 @@ export function normalize(raw) {
     title: cleanTitle(raw.title),
     teams: Array.from({ length: count }, (_, i) => cleanName(raw.teams[i], i)),
     draw: cleanDraw(raw.draw, count),
+    withdrawn: cleanWithdrawn(raw.withdrawn, count),
     winners: {},
     updatedAt: Number(raw.updatedAt) || 0,
   };

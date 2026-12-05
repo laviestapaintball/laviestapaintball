@@ -1440,3 +1440,45 @@ button, input { font: inherit; color: inherit; }
 .adm-teamrow input.is-duplicate {
   box-shadow: inset 0 0 0 2px var(--color-lose);
 }
+
+/* Admin: withdrawn team row (struck through) with a restore button instead of × */
+.adm-teamrow--out {
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+}
+
+.adm-teamrow--out input {
+  color: var(--color-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-strike);
+  text-decoration-thickness: 2px;
+}
+
+.adm-teamrow__restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 12px;
+  background: transparent;
+  border: 1px solid var(--color-strike);
+  color: var(--color-strike);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.adm-teamrow__restore svg {
+  width: 16px;
+  height: 16px;
+}
+
+.adm-teamrow__restore:hover:not(:disabled) {
+  background: var(--color-row);
+}
+
+.adm-teamrow__restore:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

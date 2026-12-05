@@ -4,7 +4,8 @@ import {
   MIN_TEAMS, MAX_TEAMS, FORMAT, getStructure, getRounds, matchId, matchNumber,
   createTournament, normalize, getMatchTeams, getByeTeam, getWinner, getWinnerSide,
   setWinner, clearResult, countDependents, getChampion, hasResults, shuffle,
-  updateTeams, resetResults, cleanDraw,
+  updateTeams, resetResults, cleanDraw, cleanWithdrawn, setWithdrawn, countRestoreLoss,
+  getResultKind, isWithdrawn,
 } from '../js/bracket.js';
 
 const teamNames = (n) => Array.from({ length: n }, (_, i) => `T${i + 1}`);
@@ -214,4 +215,90 @@ test('updateTeams keeps results only when the count and the draw stay the same',
   const played = playAll(createTournament(teamNames(5), 'X', [4, 3, 2, 1, 0]));
   assert.deepEqual(updateTeams(played, ['Yeni', ...teamNames(5).slice(1)], 'X', [4, 3, 2, 1, 0]).winners, played.winners);
   assert.deepEqual(updateTeams(played, teamNames(5), 'X', [0, 1, 2, 3, 4]).winners, {});
+});
+
+test('a withdrawn team gives its opponent a walkover, like a bye', () => {
+  // 11 teams: match 0-0 is T1 vs T2.
+  let s = createTournament(teamNames(11));
+  s = setWithdrawn(s, 1, true);
+  assert.equal(getResultKind(s, 0, 0), 'walkover');
+  assert.equal(getWinner(s, 0, 0), 0);
+  assert.equal(hasResults(s), false); // walkovers are derived, not stored
+  assert.deepEqual(getMatchTeams(s, 1, 0), [10, 0]); // T1 is through to the next round
+});
+
+test('withdrawing mid-tournament keeps played results; the next opponent wins when known', () => {
+  let s = createTournament(teamNames(11));
+  s = setWinner(s, 0, 0, 0); // T1 beats T2
+  s = setWinner(s, 0, 1, 1); // T4 beats T3
+  s = setWithdrawn(s, 0, true); // T1 cannot come any more
+  assert.equal(getWinner(s, 0, 0), 0); // the played result stays
+  assert.equal(getResultKind(s, 0, 0), 'played');
+  assert.equal(getResultKind(s, 1, 0), 'walkover'); // T11 (round-0 bye) vs T1
+  assert.equal(getWinner(s, 1, 0), 10);
+  assert.equal(getMatchTeams(s, 2, 0)[0], 10);
+});
+
+test('a withdrawn team still waiting for its opponent is not decided yet', () => {
+  let s = createTournament(teamNames(11));
+  s = setWithdrawn(s, 10, true); // T11 holds the round-0 bye, plays winner of match 0-0 next
+  assert.equal(getWinnerSide(s, 1, 0), null);
+  s = setWinner(s, 0, 0, 1);
+  assert.equal(getWinner(s, 1, 0), 1);
+  assert.equal(getResultKind(s, 1, 0), 'walkover');
+});
+
+test('restoring a withdrawn team reopens its walkovers and clears results that depended on them', () => {
+  let s = createTournament(teamNames(8));
+  s = setWithdrawn(s, 1, true); // T2 out: T1 wins 0-0 by walkover
+  s = setWinner(s, 0, 1, 0); // T3
+  s = setWinner(s, 1, 0, 0); // T1 beats T3
+  assert.equal(countRestoreLoss(s, 1), 1);
+  const back = setWithdrawn(s, 1, false);
+  assert.equal(getWinnerSide(back, 0, 0), null);
+  assert.equal(getWinnerSide(back, 1, 0), null);
+  assert.equal(getWinner(back, 0, 1), 2); // unrelated result stays
+  assert.equal(isWithdrawn(back, 1), false);
+});
+
+test('with random withdrawals the champion is always a team that is still playing', () => {
+  for (let n = MIN_TEAMS; n <= MAX_TEAMS; n++) {
+    const random = rng(n * 104729);
+    let s = createTournament(teamNames(n));
+    // Withdraw some teams before the start and some mid-way (never all of them).
+    const out = teamNames(n).map((_, t) => t).filter(() => random() < 0.25).slice(0, n - 1);
+    out.slice(0, out.length >> 1).forEach((t) => { s = setWithdrawn(s, t, true); });
+    getRounds(s).forEach((round, r) => {
+      if (r === 1) out.slice(out.length >> 1).forEach((t) => { s = setWithdrawn(s, t, true); });
+      for (let i = 0; i < round.matches; i++) {
+        if (getWinnerSide(s, r, i) === null) s = setWinner(s, r, i, random() < 0.5 ? 0 : 1);
+      }
+    });
+    const champ = getChampion(s);
+    assert.notEqual(champ, null, `n=${n} champion`);
+    assert.equal(isWithdrawn(s, champ) && out.slice(0, out.length >> 1).includes(champ), false, `n=${n} champion withdrew before playing`);
+  }
+});
+
+test('normalize and updateTeams keep the withdrawn list', () => {
+  assert.deepEqual(cleanWithdrawn([3, 1, 1, 9, -1, 'x'], 5), [1, 3]);
+  assert.deepEqual(cleanWithdrawn({ 0: 2 }, 5), [2]);
+  const raw = { teams: teamNames(5), withdrawn: [4, 2], format: FORMAT, winners: {} };
+  assert.deepEqual(normalize(raw).withdrawn, [2, 4]);
+  assert.deepEqual(normalize({ teams: teamNames(5) }).withdrawn, []);
+  const s = setWithdrawn(createTournament(teamNames(5)), 4, true);
+  assert.equal(getWinner(s, 1, 0), null);
+  assert.deepEqual(updateTeams(s, teamNames(5), 'X', s.draw, s.withdrawn).withdrawn, [4]);
+});
+
+test('a champion who played the final stays champion even if marked withdrawn later', () => {
+  let s = playAll(createTournament(teamNames(4)));
+  const champ = getChampion(s);
+  s = setWithdrawn(s, champ, true);
+  assert.equal(getChampion(s), champ);
+  // Both finalists withdrawn before the final: no champion.
+  let t = playAll(createTournament(teamNames(4)), (r) => (r === 0 ? 0 : 0));
+  t = clearResult(t, 1, 0);
+  t = setWithdrawn(setWithdrawn(t, 0, true), 2, true);
+  assert.equal(getChampion(t), null);
 });
