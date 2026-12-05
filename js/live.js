@@ -1,38 +1,25 @@
 // Canlı ekran: sadece okur, her veri değişikliğinde tabloyu günceller.
-import { ROUNDS, DEFAULT_TITLE, matchId, getMatchTeams, getWinner, getChampion } from './bracket.js';
+// Tablo, takım sayısına göre (2–64) sütun sayısını, kart genişliğini ve yoğunluğu kendisi ayarlar.
+import {
+  DEFAULT_TITLE, matchId, matchNumber, getRounds, getMatchTeams,
+  getWinner, getWinnerSide, getChampion, isBye,
+} from './bracket.js';
 import { createStore } from './store.js';
 
 const SCREEN_W = 1920;
 const SCREEN_H = 1080;
-const MATCH_OFFSET = [0, 8, 12, 14]; // tur başına maç numarası başlangıcı (Maç 01–15)
-const FINAL = ROUNDS.length - 1;
-
-// 13 sütun: 7 tur sütunu + 6 bağlantı sütunu, finalin etrafında ayna.
-const LAYOUT = [
-  { type: 'round', round: 0, from: 0, to: 4 },
-  { type: 'link', round: 0, from: 0, to: 4, dir: 'ltr' },
-  { type: 'round', round: 1, from: 0, to: 2 },
-  { type: 'link', round: 1, from: 0, to: 2, dir: 'ltr' },
-  { type: 'round', round: 2, from: 0, to: 1 },
-  { type: 'link', round: 2, from: 0, to: 1, dir: 'ltr' },
-  { type: 'round', round: 3, from: 0, to: 1 },
-  { type: 'link', round: 2, from: 1, to: 2, dir: 'rtl' },
-  { type: 'round', round: 2, from: 1, to: 2 },
-  { type: 'link', round: 1, from: 2, to: 4, dir: 'rtl' },
-  { type: 'round', round: 1, from: 2, to: 4 },
-  { type: 'link', round: 0, from: 4, to: 8, dir: 'rtl' },
-  { type: 'round', round: 0, from: 4, to: 8 },
-];
+const BRACKET_PAD_X = 56;
+const EMPTY_TEAM_COUNT = 16; // turnuva yokken gösterilen boş tablo
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const $ = (id) => document.getElementById(id);
 
 const cards = new Map(); // matchId → { el, status, rows, round, index }
-const links = []; // { el, round, from, to, dir }
+let links = []; // { el, round, from, to, dir }
+let builtForCount = null; // tablonun kurulduğu takım sayısı
 let connection = 'connecting'; // connecting | live | test | offline | error
 let current = null;
 
-const matchNo = (round, index) => MATCH_OFFSET[round] + index + 1;
 const pad = (n) => String(n).padStart(2, '0');
 
 function el(tag, className, text) {
@@ -42,11 +29,50 @@ function el(tag, className, text) {
   return node;
 }
 
-// ── Yapı (bir kez kurulur) ──────────────────────────────────────────────────
-function buildMatch(round, index) {
+// ── Yerleşim ────────────────────────────────────────────────────────────────
+// Sol yarı → final → sağ yarı (ayna). Her tur sütunundan sonra bir bağlantı sütunu.
+function computeColumns(rounds) {
+  const last = rounds.length - 1;
+  if (last === 0) return [{ type: 'round', round: 0, from: 0, to: 1 }];
+  const cols = [];
+  for (let r = 0; r < last; r++) {
+    const half = rounds[r].matches / 2;
+    cols.push({ type: 'round', round: r, from: 0, to: half });
+    cols.push({ type: 'link', round: r, from: 0, to: half, dir: 'ltr' });
+  }
+  cols.push({ type: 'round', round: last, from: 0, to: 1 });
+  for (let r = last - 1; r >= 0; r--) {
+    const half = rounds[r].matches / 2;
+    cols.push({ type: 'link', round: r, from: half, to: rounds[r].matches, dir: 'rtl' });
+    cols.push({ type: 'round', round: r, from: half, to: rounds[r].matches });
+  }
+  return cols;
+}
+
+function gridTemplate(cols, rounds) {
+  const sides = rounds.length - 1;
+  if (sides === 0) return '440px';
+  const linkW = sides <= 3 ? 36 : sides === 4 ? 28 : 22;
+  const finalExtra = 24;
+  const avail = SCREEN_W - BRACKET_PAD_X * 2;
+  const cardW = Math.min(300, Math.floor((avail - sides * 2 * linkW - finalExtra) / (sides * 2 + 1)));
+  const finalIndex = sides * 2;
+  return cols
+    .map((c, i) => (c.type === 'link' ? `${linkW}px` : `${i === finalIndex ? cardW + finalExtra : cardW}px`))
+    .join(' ');
+}
+
+// Bir yan sütundaki ilk tur maç sayısına göre yoğunluk: 0 (≤4), 1 (8), 2 (16).
+function densityFor(rounds) {
+  const perColumn = rounds.length > 1 ? rounds[0].matches / 2 : 1;
+  return perColumn <= 4 ? 0 : perColumn <= 8 ? 1 : 2;
+}
+
+// ── Yapı (takım sayısı değişince yeniden kurulur) ───────────────────────────
+function buildMatch(state, round, index) {
   const article = el('article', 'match');
   const meta = el('header', 'match__meta');
-  meta.append(el('span', '', `Maç ${pad(matchNo(round, index))}`));
+  meta.append(el('span', '', `Maç ${pad(matchNumber(state, round, index))}`));
   const status = el('span', 'match__status');
   meta.append(status);
   const list = el('ul', 'match__teams');
@@ -64,16 +90,17 @@ function buildMatch(round, index) {
   return article;
 }
 
-function buildRound(col, gridColumn) {
-  const section = el('section', col.round === FINAL ? 'round round--final' : 'round');
+function buildRound(state, rounds, col, gridColumn) {
+  const isFinal = col.round === rounds.length - 1;
+  const section = el('section', isFinal ? 'round round--final' : 'round');
   section.style.gridColumn = String(gridColumn);
-  const first = matchNo(col.round, col.from);
-  const last = matchNo(col.round, col.to - 1);
+  const first = matchNumber(state, col.round, col.from);
+  const last = matchNumber(state, col.round, col.to - 1);
   const head = el('header', 'round__head');
-  head.append(el('h2', 'round__title', ROUNDS[col.round].name));
+  head.append(el('h2', 'round__title', rounds[col.round].name));
   head.append(el('span', 'round__count', first === last ? `Maç ${first}` : `Maç ${first}–${last}`));
   const matches = el('div', 'round__matches');
-  for (let i = col.from; i < col.to; i++) matches.append(buildMatch(col.round, i));
+  for (let i = col.from; i < col.to; i++) matches.append(buildMatch(state, col.round, i));
   section.append(head, matches);
   return section;
 }
@@ -90,11 +117,19 @@ function buildLink(col, gridColumn) {
   return svg;
 }
 
-function buildBracket() {
+function buildBracket(state) {
+  const rounds = getRounds(state);
+  const cols = computeColumns(rounds);
   const bracket = $('bracket');
-  LAYOUT.forEach((col, i) => {
-    bracket.append(col.type === 'round' ? buildRound(col, i + 1) : buildLink(col, i + 1));
+  bracket.replaceChildren();
+  cards.clear();
+  links = [];
+  bracket.style.gridTemplateColumns = gridTemplate(cols, rounds);
+  cols.forEach((col, i) => {
+    bracket.append(col.type === 'round' ? buildRound(state, rounds, col, i + 1) : buildLink(col, i + 1));
   });
+  $('screen').dataset.density = String(densityFor(rounds));
+  builtForCount = state.teams.length;
 }
 
 // ── Bağlantı çizgileri (yüzde koordinatlı SVG) ──────────────────────────────
@@ -112,13 +147,13 @@ function drawLink(link, state) {
     const y1 = feederY(k);
     const y2 = targetY(k);
     if (n === 1) {
-      base += `M0 50H100`;
+      base += 'M0 50H100';
     } else {
       base += `M${fx} ${y1}H50`;
       if (k % 2 === 0) base += `M50 ${y1}V${feederY(k + 1)}M50 ${y2}H${tx}`;
     }
-    const decided = state && getWinner(state, link.round, link.from + k) !== null;
-    if (decided) hot += n === 1 ? 'M0 50H100' : `M${fx} ${y1}H50V${y2}H${tx}`;
+    const advanced = state && getWinner(state, link.round, link.from + k) !== null;
+    if (advanced) hot += n === 1 ? 'M0 50H100' : `M${fx} ${y1}H50V${y2}H${tx}`;
   }
   link.el.replaceChildren();
   const basePath = document.createElementNS(SVG_NS, 'path');
@@ -133,24 +168,28 @@ function drawLink(link, state) {
 }
 
 // ── Güncelleme ──────────────────────────────────────────────────────────────
+function nameClass(name) {
+  const len = [...name].length;
+  return `team__name${len > 14 ? ' team__name--xlong' : len > 10 ? ' team__name--long' : ''}`;
+}
+
 function updateMatch(card, state) {
-  const id = matchId(card.round, card.index);
   const teams = state ? getMatchTeams(state, card.round, card.index) : [null, null];
-  const side = state ? state.winners[id] : undefined;
-  const decided = side === 0 || side === 1;
-  const known = teams.map((t) => t !== null && Boolean(state));
+  const bye = Boolean(state) && isBye(state, card.round, card.index);
+  const side = state && !bye ? getWinnerSide(state, card.round, card.index) : null;
+  const decided = side !== null;
+  const known = teams.map((t) => Boolean(state) && t !== null);
 
   card.rows.forEach((row, s) => {
     const t = teams[s];
     const has = known[s];
+    const name = has ? state.teams[t] : bye ? 'BAY' : '—';
     row.seed.textContent = has ? pad(t + 1) : '—';
-    const name = has ? state.teams[t] : '—';
     row.name.textContent = name;
-    const len = [...name].length;
-    row.name.className = `team__name${len > 14 ? ' team__name--xlong' : len > 10 ? ' team__name--long' : ''}`;
-    row.li.title = has ? state.teams[t] : '';
+    row.name.className = nameClass(name);
+    row.li.title = has ? name : '';
     let cls = 'team';
-    if (!has) cls += ' team--empty';
+    if (!has) cls += bye ? ' team--empty team--bye' : ' team--empty';
     else if (decided) cls += side === s ? ' team--won' : ' team--lost';
     if (row.li.className !== cls) row.li.className = cls; // aynı sınıf = animasyon tekrar etmez
     const label = has && decided ? (side === s ? 'Kazandı' : 'Elendi') : '';
@@ -158,19 +197,19 @@ function updateMatch(card, state) {
     if (label) row.mark.append(el('span', 'sr-only', label));
   });
 
-  const ready = known[0] && known[1] && !decided;
-  const waiting = !decided && !ready;
-  card.el.className = `match${ready ? ' match--ready' : ''}${waiting ? ' match--waiting' : ''}`;
-  card.status.textContent = ready ? 'Hazır' : waiting ? 'Bekleniyor' : '';
-  return ready ? matchNo(card.round, card.index) : null;
+  const ready = !bye && known[0] && known[1] && !decided;
+  const waiting = !bye && !decided && !ready;
+  card.el.className = `match${ready ? ' match--ready' : ''}${waiting ? ' match--waiting' : ''}${bye ? ' match--bye' : ''}`;
+  card.status.textContent = bye ? 'BAY geçti' : ready ? 'Hazır' : waiting ? 'Bekleniyor' : '';
 }
 
 function nextReadyMatch(state) {
-  if (!state) return null;
-  for (let r = 0; r < ROUNDS.length; r++) {
-    for (let i = 0; i < ROUNDS[r].matches; i++) {
+  const rounds = getRounds(state);
+  for (let r = 0; r < rounds.length; r++) {
+    for (let i = 0; i < rounds[r].matches; i++) {
+      if (isBye(state, r, i)) continue;
       const [a, b] = getMatchTeams(state, r, i);
-      if (a !== null && b !== null && !(matchId(r, i) in state.winners)) return matchNo(r, i);
+      if (a !== null && b !== null && !(matchId(r, i) in state.winners)) return matchNumber(state, r, i);
     }
   }
   return null;
@@ -184,28 +223,33 @@ function setNextInfo(parts) {
 
 function update(state) {
   current = state;
+  const layoutState = state ?? { teams: Array(EMPTY_TEAM_COUNT).fill(''), winners: {} };
+  if (builtForCount !== layoutState.teams.length) buildBracket(layoutState);
+
   const title = state?.title || DEFAULT_TITLE;
   $('eventName').textContent = title;
-
   for (const card of cards.values()) updateMatch(card, state);
   links.forEach((link) => drawLink(link, state));
 
   const champ = state ? getChampion(state) : null;
   const screen = $('screen');
-  const wasChampion = screen.classList.contains('screen--champion');
   if (champ !== null) {
-    const [a, b] = getMatchTeams(state, FINAL, 0);
+    const finalRound = getRounds(state).length - 1;
+    const [a, b] = getMatchTeams(state, finalRound, 0);
     $('championName').textContent = state.teams[champ];
     $('factEvent').textContent = title;
+    $('factFinal').textContent = `Maç ${matchNumber(state, finalRound, 0)}`;
     $('factRunnerUp').textContent = state.teams[champ === a ? b : a];
-    if (!wasChampion) screen.classList.add('screen--champion');
-  } else if (wasChampion) {
+    screen.classList.add('screen--champion');
+  } else {
     screen.classList.remove('screen--champion');
   }
 
   if (!state) setNextInfo(['Takımlar yakında açıklanacak']);
-  else if (champ !== null) setNextInfo(['Final ', el('strong', '', 'Maç 15'), ' tamamlandı']);
-  else {
+  else if (champ !== null) {
+    const finalNo = matchNumber(state, getRounds(state).length - 1, 0);
+    setNextInfo(['Final ', el('strong', '', `Maç ${finalNo}`), ' tamamlandı']);
+  } else {
     const next = nextReadyMatch(state);
     setNextInfo(next ? ['Sıradaki ', el('strong', '', `Maç ${next}`)] : []);
   }
@@ -246,7 +290,6 @@ function fit() {
 
 // ── Başlat ──────────────────────────────────────────────────────────────────
 async function init() {
-  buildBracket();
   update(null);
   setNextInfo([]);
   fit();

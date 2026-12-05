@@ -1277,3 +1277,172 @@ button, input { font: inherit; color: inherit; }
 .screen--champion .team__name--xlong { font-size: 16px; }
 .screen--champion .round--final .team__name--long { font-size: 22px; }
 .screen--champion .round--final .team__name--xlong { font-size: 19px; }
+
+/* ==========================================================
+   11. Variable team count (2–64): density levels and byes
+   data-density on .lv-screen: 0 = up to 4 first-round matches per side column,
+   1 = 8 (17–32 teams), 2 = 16 (33–64 teams).
+   ========================================================== */
+.lv-bracket {
+  justify-content: center;
+}
+
+/* Byes: the team passes without playing; shown quieter than real matches. */
+.match--bye {
+  opacity: 0.55;
+}
+
+.match--bye .match__status {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.team--bye .team__name {
+  letter-spacing: 0.06em;
+}
+
+/* Density 1 */
+.lv-screen[data-density="1"] .team {
+  height: 36px;
+  grid-template-columns: 26px minmax(0, 1fr) 14px;
+  padding: 0 8px;
+}
+.lv-screen[data-density="1"] .team__name { font-size: 20px; }
+.lv-screen[data-density="1"] .team__name--long { font-size: 17px; }
+.lv-screen[data-density="1"] .team__name--xlong { font-size: 14.5px; }
+.lv-screen[data-density="1"] .team__seed { font-size: 14px; }
+.lv-screen[data-density="1"] .team__mark { transform: scale(0.75); transform-origin: right center; }
+.lv-screen[data-density="1"] .match__meta { height: 20px; padding: 0 8px; font-size: 11px; }
+.lv-screen[data-density="1"] .round__title { font-size: 25px; }
+
+/* Density 2 */
+.lv-screen[data-density="2"] .match__meta { display: none; }
+.lv-screen[data-density="2"] .match__teams { gap: 1px; }
+.lv-screen[data-density="2"] .team {
+  height: 24px;
+  grid-template-columns: 20px minmax(0, 1fr) 12px;
+  padding: 0 6px;
+}
+.lv-screen[data-density="2"] .team__name { font-size: 15px; }
+.lv-screen[data-density="2"] .team__name--long { font-size: 13px; }
+.lv-screen[data-density="2"] .team__name--xlong { font-size: 11.5px; }
+.lv-screen[data-density="2"] .team__seed { font-size: 11px; }
+.lv-screen[data-density="2"] .team__mark { transform: scale(0.55); transform-origin: right center; }
+.lv-screen[data-density="2"] .round__title { font-size: 20px; }
+.lv-screen[data-density="2"] .round__count { font-size: 11px; }
+
+/* The final keeps a larger card in dense brackets. */
+.lv-screen[data-density="1"] .round--final .team,
+.lv-screen[data-density="2"] .round--final .team {
+  height: 44px;
+  padding: 0 10px;
+}
+.lv-screen[data-density="1"] .round--final .team__name,
+.lv-screen[data-density="2"] .round--final .team__name { font-size: 24px; }
+.lv-screen[data-density="2"] .round--final .match__meta { display: flex; height: 22px; }
+
+/* Champion state compresses the bracket further. */
+.screen--champion[data-density="1"] .match__meta { display: none; }
+.screen--champion[data-density="1"] .team { height: 30px; }
+.screen--champion[data-density="1"] .team__name { font-size: 17px; }
+.screen--champion[data-density="2"] .team { height: 16px; }
+.screen--champion[data-density="2"] .team__name { font-size: 11px; }
+.screen--champion[data-density="2"] .team__seed { font-size: 9px; }
+.screen--champion[data-density="1"] .round--final .team,
+.screen--champion[data-density="2"] .round--final .team { height: 36px; }
+.screen--champion[data-density="1"] .round--final .team__name,
+.screen--champion[data-density="2"] .round--final .team__name { font-size: 20px; }
+
+/* Admin: editable team list */
+.adm-summary {
+  margin-bottom: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-summary strong {
+  font-family: var(--font-display);
+  font-size: 20px;
+  color: var(--color-fg);
+}
+
+.adm-teamlist {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.adm-teamrow {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  background: var(--color-panel);
+}
+
+.adm-teamrow__no {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-teamrow input {
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--color-row);
+  border: 0;
+  color: var(--color-fg);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.adm-teamrow input::placeholder {
+  color: var(--color-muted);
+}
+
+.adm-teamrow__remove {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  border: 0;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.adm-teamrow__remove:hover:not(:disabled) {
+  background: var(--color-row);
+  color: var(--color-lose-text);
+}
+
+.adm-teamrow__remove:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.adm-teamrow__remove svg,
+.adm-add svg {
+  width: 18px;
+  height: 18px;
+}
+
+.adm-add {
+  margin-bottom: 20px;
+}
+
+@media (min-width: 640px) {
+  .adm-teamlist {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.adm-match--bye {
+  opacity: 0.6;
+}
