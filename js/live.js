@@ -4,9 +4,9 @@
 import {
   DEFAULT_TITLE, createTournament, getPlan, getMatchTeams, getByeTeam, getWinner, getWinnerSide,
   getChampion, isWithdrawn, isWalkover, isStarted, lastRound, roundComplete, matchNumber,
-} from './bracket.js?v=9';
-import { computeLayout, CANVAS_W } from './layout.js?v=9';
-import { createStore } from './store.js?v=9';
+} from './bracket.js?v=10';
+import { computeLayout, CANVAS_W } from './layout.js?v=10';
+import { createStore } from './store.js?v=10';
 
 const SCREEN_W = 1920;
 const SCREEN_H = 1080;

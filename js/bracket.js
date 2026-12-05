@@ -15,7 +15,7 @@
 //   yeni bir eşleşme kurar ya da rakibini hükmen geçirir (walkover). Hiçbir şey kendiliğinden olmaz.
 // • Sonuçlar sadece son turda değiştirilebilir; önceki bir turu düzeltmek için önce son tur geri alınır.
 
-import * as legacy from './legacy2.js?v=9';
+import * as legacy from './legacy2.js?v=10';
 
 export const FORMAT = 3;
 export const DEFAULT_TITLE = 'Turnuva Tablosu';

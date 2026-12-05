@@ -2151,3 +2151,219 @@ button, input { font: inherit; color: inherit; }
     grid-template-columns: auto auto;
   }
 }
+
+/* ==========================================================
+   14. Admin: drag-and-drop pairing, drop slot next to the bye,
+   eliminated-team bench, team names edited with a pencil.
+   ========================================================== */
+.adm-chip {
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.adm-dragging,
+.adm-dragging * {
+  cursor: grabbing !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The chip being dragged stays in place, faded; a copy follows the finger. */
+.adm-chip.is-dragging {
+  opacity: 0.35;
+}
+
+.adm-drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  margin: 0;
+  pointer-events: none;
+  background: var(--color-row-hover);
+  box-shadow: 0 10px 28px oklch(0 0 0 / 0.55), inset 0 0 0 2px var(--color-gold);
+  will-change: transform;
+}
+
+/* Where the team can be dropped: a quiet ring; under the finger: gold. */
+.adm-chip.is-droppable {
+  box-shadow: inset 0 0 0 1px var(--color-rule);
+}
+
+.adm-chip.is-over,
+.adm-slot.is-over,
+.adm-bench.is-over {
+  box-shadow: inset 0 0 0 3px var(--color-gold);
+}
+
+.adm-chip.is-over {
+  background: var(--color-row-hover);
+}
+
+.adm-chip.is-moved {
+  animation: adm-moved 900ms var(--ease-out);
+}
+
+@keyframes adm-moved {
+  from { box-shadow: inset 0 0 0 3px var(--color-gold); }
+  to { box-shadow: inset 0 0 0 0 transparent; }
+}
+
+/* Empty place next to the bye team (or at the end): drop an eliminated team here. */
+.adm-slot {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 56px;
+  padding: 6px 10px;
+  border: 2px dashed var(--color-rule);
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.adm-slot.is-droppable {
+  border-color: var(--color-gold);
+  color: var(--color-gold);
+}
+
+.adm-pairrow--bye .adm-pairrow__byenote {
+  grid-column: auto;
+}
+
+.adm-pairrow--slot .adm-slot {
+  width: 100%;
+}
+
+/* Eliminated teams that can come back this round */
+.adm-bench {
+  margin-top: 20px;
+  padding: 16px;
+  background: var(--color-panel);
+}
+
+.adm-bench h3 {
+  margin-bottom: 8px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 22px;
+}
+
+.adm-bench .adm-hint {
+  margin: 0 0 12px;
+}
+
+.adm-bench.is-droppable {
+  box-shadow: inset 0 0 0 2px var(--color-rule);
+}
+
+.adm-bench__chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+
+.adm-chip--bench {
+  min-height: 48px;
+  background: var(--color-row);
+}
+
+.adm-chip--bench .adm-chip__name {
+  font-size: 19px;
+  color: var(--color-muted);
+}
+
+.adm-chip--bench:hover .adm-chip__name {
+  color: var(--color-fg);
+}
+
+.adm-editor__extraslabel {
+  align-self: center;
+  color: var(--color-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.adm-bench .adm-editor__extras {
+  align-items: center;
+}
+
+.adm-editor__gone {
+  margin-top: 16px;
+}
+
+/* BAY card: only the team row is quiet, the button keeps full strength. */
+.adm-match--bye {
+  opacity: 1;
+}
+
+.adm-match--bye .adm-match__head,
+.adm-match--bye .adm-match__teams {
+  opacity: 0.6;
+}
+
+/* Team list: plain name + pencil (renaming no longer looks like the way to change pairings). */
+.adm-teamrow__namecell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.adm-teamrow__label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.adm-teamrow__namecell .adm-teamrow__name {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+.adm-teamrow__edit {
+  flex: none;
+}
+
+.adm-teamrow__edit:hover:not(:disabled) {
+  color: var(--color-gold);
+}
+
+.adm-teamrow--withdrawn .adm-teamrow__label,
+.adm-teamrow--eliminated .adm-teamrow__label {
+  color: var(--color-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-strike);
+  text-decoration-thickness: 2px;
+}
+
+.adm-callout--compact {
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 14px 16px;
+}
+
+.adm-callout--compact .adm-btn {
+  justify-self: start;
+}
+
+.adm-callout__title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 20px;
+}
+
+/* While pairing, toasts sit above the sticky save bar instead of covering its buttons. */
+.adm-body:has(.adm-editor__bar) .adm-toast {
+  bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+}

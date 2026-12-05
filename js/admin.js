@@ -2,12 +2,15 @@
 import {
   MIN_TEAMS, MAX_TEAMS, MAX_NAME, DEFAULT_TITLE, createTournament, addTeam, renameTeam, removeTeam,
   setTitle, setWithdrawn, startRound, editLastRound, undoLastRound, setWinner, clearResult,
-  resetResults, shuffle, suggestNextRound, currentOpenPairs, validateNewRound, validateEdit,
-  nextRoundEntrants, openEntrants, eliminatedTeams, unplacedTeams, aliveTeams, canStartNextRound,
-  advancingTeams, getMatchTeams, getByeTeam, getWinnerSide, isWalkover, isWithdrawn, isStarted,
+  resetResults, shuffle, validateNewRound, validateEdit, nextRoundEntrants, aliveTeams,
+  canStartNextRound, getMatchTeams, getByeTeam, getWinnerSide, isWalkover, isWithdrawn, isStarted,
   isPlaced, lastRound, getRoundName, roundName, matchNumber, getChampion, teamStatus, roundComplete,
-} from './bracket.js?v=9';
-import { createStore } from './store.js?v=9';
+} from './bracket.js?v=10';
+import {
+  poolRound, swapTeams, addTeamToPool, removeTeamFromPool, initialPool, benchTeams, addedTeams,
+  withdrawnLeftOut, matchNumbers,
+} from './pairing.js?v=10';
+import { createStore } from './store.js?v=10';
 
 // Firebase yazmayı önce bu telefonda uygular, sunucu onayı internet gelince gelir.
 // Onay bu süreden uzun sürerse panel kilitli kalmasın.
@@ -16,6 +19,7 @@ const SLOW_LOGIN_MS = 12000;
 const ICON = {
   undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>',
   remove: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13 7 4 4"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
 };
 const STATUS_TEXT = {
@@ -38,7 +42,8 @@ let store = null;
 let state = null;
 let signedIn = false;
 let tab = 'matches'; // matches | teams | settings
-let editor = null; // eşleştirme ekranı: { mode: 'new'|'edit', pool: number[], selected: number|null }
+let renaming = null; // adı düzenlenen takım (Takımlar sekmesi)
+let editor = null; // eşleştirme ekranı: { mode: 'new'|'edit', pool: number[], selected: number|null, moved: number[] }
 let busy = false;
 let pendingRender = false; // yazarken gelen güncelleme, alan bırakılınca çizilir
 let toastTimer;
@@ -149,6 +154,7 @@ function render() {
 
 function go(next) {
   editor = null;
+  renaming = null;
   tab = next;
   render();
   window.scrollTo({ top: 0 });
@@ -218,6 +224,7 @@ function renderTabs() {
 
 function renderView() {
   pendingRender = false;
+  if (!editor) endDrag();
   const view = $('view');
   view.replaceChildren();
   if (editor) view.append(renderEditor());
@@ -304,7 +311,20 @@ function byeCard(r) {
   const list = el('div', 'adm-match__teams');
   list.append(row);
   article.append(head, list);
+  if (r === lastRound(state) && canEditRound()) {
+    // BAY yerine maç: BAY takımını başka bir takımla yer değiştir ya da elenen bir takımı rakip ver.
+    const foot = el('footer', 'adm-match__foot');
+    foot.append(button('adm-btn adm-btn--ghost adm-btn--small', 'BAY yerine eşleştir', () => openEditor('edit')));
+    article.append(foot);
+  }
   return article;
+}
+
+/** Son turun oynanmamış kısmı yeniden eşleştirilebilir mi (değiştirilecek bir şey var mı)? */
+function canEditRound() {
+  if (!isStarted(state) || getChampion(state) !== null) return false;
+  const pool = initialPool(state, 'edit');
+  return pool.length > 1 || benchTeams(state, 'edit', pool).length > 0;
 }
 
 function historyRound(r) {
@@ -361,7 +381,7 @@ function renderMatches() {
   }
 
   const tools = el('div', 'adm-roundtools');
-  if (openEntrants(state).length > 0) {
+  if (canEditRound()) {
     tools.append(button('adm-btn adm-btn--ghost adm-btn--small', 'Eşleşmeleri düzenle', () => openEditor('edit')));
   }
   tools.append(button('adm-btn adm-btn--ghost adm-btn--small', 'Bu turu geri al', undoRound, { icon: 'undo' }));
@@ -407,49 +427,15 @@ function undoRound() {
 }
 
 // ── Eşleştirme ekranı ───────────────────────────────────────────────────────
-/**
- * Başlangıç sırası (ikişer ikişer maç olur, tekse en alttaki takım BAY). Yeni turda sistemin
- * önerisi. Düzenlemede bozulmamış maçlar yerinde (numaraları değişmez); rakibi çekilen takım aynı
- * yerde önce BAY takımıyla, yoksa rakibi çekilen başka bir takımla eşleşir; eşi yoksa BAY olur.
- */
-function initialPool(mode) {
-  if (mode === 'new') {
-    const { pairs, bye } = suggestNextRound(state);
-    return [...pairs.flat(), ...(bye !== null ? [bye] : [])];
-  }
-  const { pairs, bye } = currentOpenPairs(state);
-  const byeTeam = bye !== null && !isWithdrawn(state, bye) ? [bye] : [];
-  const alone = pairs.map((pair) => pair.filter((t) => !isWithdrawn(state, t))).filter((left) => left.length === 1).flat();
-  const loose = [...byeTeam, ...alone];
-  const used = new Set();
-  const pool = [];
-  for (const pair of pairs) {
-    const left = pair.filter((t) => !isWithdrawn(state, t));
-    if (left.length === 2) {
-      pool.push(...left);
-    } else if (left.length === 1 && !used.has(left[0])) {
-      const partner = loose.find((t) => t !== left[0] && !used.has(t));
-      if (partner === undefined) continue;
-      pool.push(left[0], partner);
-      used.add(left[0]).add(partner);
-    }
-  }
-  return [...pool, ...loose.filter((t) => !used.has(t))];
-}
-
+// Sıra (havuz) ikişer ikişer maç olur, tekse en alttaki takım BAY. Admin takımı sürükleyip başka
+// bir takımın üstüne bırakır (ya da iki takıma sırayla dokunur): yerleri değişir. Elenen bir takım
+// BAY'ın yanındaki boş yere sürüklenince BAY takımının rakibi olur.
 function openEditor(mode) {
   if (!state) return;
-  editor = { mode, pool: initialPool(mode), selected: null };
+  endDrag();
+  editor = { mode, pool: initialPool(state, mode), selected: null, moved: [] };
   render();
   window.scrollTo({ top: 0 });
-}
-
-function editorPairs() {
-  const pool = editor.pool;
-  const odd = pool.length % 2 === 1;
-  const pairs = [];
-  for (let j = 0; j + 1 < pool.length; j += 2) pairs.push([pool[j], pool[j + 1]]);
-  return { pairs, bye: odd ? pool[pool.length - 1] : null };
 }
 
 function editorTitle() {
@@ -458,88 +444,88 @@ function editorTitle() {
   return `${roundName(editor.pool.length, L + 1)} eşleşmeleri`;
 }
 
-/** Bu tura sonradan alınabilecek takımlar: elenenler (düzenlemede sonradan eklenenler de). */
-function extraCandidates() {
-  if (editor.mode === 'new') return eliminatedTeams(state).filter((t) => !editor.pool.includes(t));
-  const L = lastRound(state);
-  const played = new Set(state.rounds[L].matches.filter((_, i) => getWinnerSide(state, L, i) !== null).flat());
-  return [...eliminatedTeams(state), ...unplacedTeams(state)].filter((t) => !played.has(t) && !editor.pool.includes(t));
+/** Sırayı değiştirip ekranı yeniden çizer; yeri değişen takımlar kısa süre parlar. */
+function setPool(pool, moved = []) {
+  editor.pool = pool;
+  editor.selected = null;
+  editor.moved = moved;
+  renderView();
 }
 
-/** Zorunlu olmayan, admin'in eklediği takımlar (çıkarılabilir). */
-function editorExtras() {
-  const required = new Set(editor.mode === 'new' ? nextRoundEntrants(state) : openEntrants(state));
-  return editor.pool.filter((t) => !required.has(t));
+function swapInEditor(a, b) {
+  if (a === b) return;
+  setPool(swapTeams(editor.pool, a, b), [a, b]);
 }
 
-/** Bu eşleşmeyi ilgilendiren çekilmiş takımlar (eşleşmeye alınmayacaklar). */
-function excludedWithdrawn() {
-  if (!isStarted(state)) return [...state.withdrawn];
-  const L = lastRound(state);
-  const round = state.rounds[L];
-  const list = round.bye !== null ? [round.bye] : [];
-  if (editor.mode === 'edit') {
-    round.matches.forEach((m, i) => getWinnerSide(state, L, i) === null && list.push(...m));
-  } else {
-    list.push(...advancingTeams(state, L).filter((t) => t !== round.bye), ...state.withdrawn.filter((t) => !isPlaced(state, t)));
-  }
-  return [...new Set(list)].filter((t) => isWithdrawn(state, t));
+function addFromBench(t) {
+  setPool(addTeamToPool(editor.pool, t), [t]);
+  const { bye } = poolRound(editor.pool);
+  toast(bye === t ? `${teamName(t)} bu tura eklendi ve şimdilik BAY` : `${teamName(t)} bu tura eklendi`);
 }
 
-/** Eşleşmenin maç numaraları. Düzenlemede sonucu girilmiş maçlar yerinde kalır (editLastRound ile aynı). */
-function editorNumbers(count) {
-  if (editor.mode === 'new') {
-    const base = state.rounds.reduce((sum, round) => sum + round.matches.length, 0);
-    return Array.from({ length: count }, (_, k) => base + k + 1);
-  }
-  const L = lastRound(state);
-  const offset = matchNumber(state, L, 0) - 1;
-  const order = [];
-  let q = 0;
-  state.rounds[L].matches.forEach((_, i) => {
-    if (getWinnerSide(state, L, i) !== null) order.push(null);
-    else if (q < count) order.push(q++);
-  });
-  while (q < count) order.push(q++);
-  const numbers = [];
-  order.forEach((k, position) => {
-    if (k !== null) numbers[k] = offset + position + 1;
-  });
-  return numbers;
+function removeToBench(t) {
+  setPool(removeTeamFromPool(editor.pool, t));
+  toast(`${teamName(t)} bu turdan çıkarıldı`);
 }
 
-function chip(t, extras) {
+function chipBody(btn, t) {
+  btn.append(el('span', 'adm-chip__seed', pad(t + 1)), el('span', 'adm-chip__name', teamName(t)));
+}
+
+/** Eşleşmedeki takım: sürüklenir, üstüne bırakılır, dokunarak seçilir. */
+function poolChip(t, added) {
   const btn = el('button', 'adm-chip');
   btn.type = 'button';
-  btn.append(el('span', 'adm-chip__seed', pad(t + 1)), el('span', 'adm-chip__name', teamName(t)));
-  if (extras.has(t)) btn.append(el('span', 'adm-chip__tag', isPlaced(state, t) ? 'geri döndü' : 'yeni'));
+  chipBody(btn, t);
+  if (added.has(t)) btn.append(el('span', 'adm-chip__tag', isPlaced(state, t) ? 'geri döndü' : 'yeni'));
   const picked = editor.selected === t;
   if (picked) btn.classList.add('is-selected');
   if (editor.selected !== null && !picked) btn.classList.add('is-target');
+  if (editor.moved.includes(t)) btn.classList.add('is-moved');
   btn.setAttribute('aria-pressed', String(picked));
+  btn.dataset.drop = 'team';
+  btn.dataset.team = String(t);
+  makeDraggable(btn, t, 'pool');
   btn.addEventListener('click', () => {
+    if (dragJustEnded()) return;
     if (editor.selected === null) editor.selected = t;
-    else if (picked) editor.selected = null;
-    else {
-      const a = editor.pool.indexOf(editor.selected);
-      const b = editor.pool.indexOf(t);
-      [editor.pool[a], editor.pool[b]] = [editor.pool[b], editor.pool[a]];
-      editor.selected = null;
-    }
+    else if (editor.selected === t) editor.selected = null;
+    else return swapInEditor(editor.selected, t);
     renderView();
   });
   return btn;
 }
 
+/** Yedekteki (elenmiş) takım: boş yere sürüklenir ya da dokununca tura eklenir. */
+function benchChip(t) {
+  const btn = el('button', 'adm-chip adm-chip--bench');
+  btn.type = 'button';
+  chipBody(btn, t);
+  if (!isPlaced(state, t)) btn.append(el('span', 'adm-chip__tag', 'yeni'));
+  btn.setAttribute('aria-label', `${teamName(t)} bu tura ekle`);
+  makeDraggable(btn, t, 'bench');
+  btn.addEventListener('click', () => {
+    if (!dragJustEnded()) addFromBench(t);
+  });
+  return btn;
+}
+
+function slot(text) {
+  const box = el('div', 'adm-slot', text);
+  box.dataset.drop = 'slot';
+  return box;
+}
+
 function renderEditor() {
   const wrap = el('section', 'adm-panel adm-editor');
-  const { pairs, bye } = editorPairs();
-  const numbers = editorNumbers(pairs.length);
-  const extras = new Set(editorExtras());
+  const { pairs, bye } = poolRound(editor.pool);
+  const numbers = matchNumbers(state, editor.mode, pairs.length);
+  const added = new Set(addedTeams(state, editor.mode, editor.pool));
+  const bench = benchTeams(state, editor.mode, editor.pool);
 
   const help = editor.selected === null
-    ? 'Yer değiştirmek için iki takıma sırayla dokun. Takım sayısı tekse en alttaki takım BAY geçer (oynamadan sonraki tura çıkar).'
-    : `${teamName(editor.selected)} seçildi: yer değiştireceği takıma dokun (iptal için tekrar dokun).`;
+    ? 'Takımı basılı tutup başka bir takımın üstüne sürükle: yerleri değişir. Dokunarak da olur: önce bir takıma, sonra diğerine dokun. Takım sayısı tekse en alttaki takım BAY geçer.'
+    : `${teamName(editor.selected)} seçildi: yer değiştireceği takıma dokun (vazgeçmek için tekrar dokun).`;
   const helpEl = el('p', `adm-editor__help${editor.selected !== null ? ' is-picking' : ''}`, help);
   helpEl.setAttribute('aria-live', 'polite');
   wrap.append(helpEl);
@@ -549,80 +535,61 @@ function renderEditor() {
     const li = el('li', 'adm-pairrow');
     li.append(el('span', 'adm-pairrow__no', `Maç ${pad(numbers[k])}`));
     const row = el('div', 'adm-pairrow__teams');
-    row.append(chip(a, extras), el('span', 'adm-pairrow__vs', 'vs'), chip(b, extras));
+    row.append(poolChip(a, added), el('span', 'adm-pairrow__vs', 'vs'), poolChip(b, added));
     li.append(row);
     list.append(li);
   });
   if (bye !== null) {
     const li = el('li', 'adm-pairrow adm-pairrow--bye');
-    li.append(el('span', 'adm-pairrow__no', 'BAY'));
+    li.append(el('span', 'adm-pairrow__no', 'BAY · oynamadan geçer'));
     const row = el('div', 'adm-pairrow__teams');
-    row.append(chip(bye, extras), el('span', 'adm-pairrow__byenote', 'oynamadan geçer'));
+    row.append(poolChip(bye, added), el('span', 'adm-pairrow__vs', 'vs'));
+    row.append(bench.length ? slot('Rakip ver: elenen takımı buraya sürükle') : el('span', 'adm-pairrow__byenote', 'Rakip yok'));
     li.append(row);
+    list.append(li);
+  } else if (bench.length) {
+    const li = el('li', 'adm-pairrow adm-pairrow--slot');
+    li.append(el('span', 'adm-pairrow__no', 'Takım ekle'));
+    li.append(slot('Elenen takımı buraya sürükle (tek kalırsa BAY geçer)'));
     list.append(li);
   }
   wrap.append(list);
   if (editor.pool.length === 0) wrap.append(el('p', 'adm-empty', 'Eşleştirilecek takım kalmadı.'));
 
   const tools = el('div', 'adm-editor__tools');
-  tools.append(button('adm-btn adm-btn--ghost adm-btn--small', 'Karıştır', () => {
-    editor.pool = shuffle(editor.pool);
-    editor.selected = null;
-    renderView();
-  }, { disabled: editor.pool.length < 3 }));
+  tools.append(button('adm-btn adm-btn--ghost adm-btn--small', 'Karıştır', () => setPool(shuffle(editor.pool)), { disabled: editor.pool.length < 3 }));
   tools.append(button('adm-btn adm-btn--ghost adm-btn--small', 'Öneriye dön', () => openEditor(editor.mode)));
   wrap.append(tools);
 
-  // Elenen (ya da sonradan eklenen) bir takımı bu tura almak.
-  const candidates = extraCandidates();
-  if (candidates.length || extras.size) {
-    const box = el('div', 'adm-editor__extra');
-    box.append(el('h3', '', 'Elenen takımı geri al'));
-    box.append(el('p', 'adm-hint', 'BAY yerine ya da rakibi çekilen takıma rakip olarak elenmiş bir takımı tekrar oynatabilirsin. Eklenen takım listenin en altına girer.'));
-    if (candidates.length) {
-      const row = el('div', 'adm-addform');
-      const select = el('select', 'adm-select');
-      select.id = 'extraSelect';
-      select.setAttribute('aria-label', 'Geri alınacak takım');
-      const empty = el('option', '', 'Takım seç…');
-      empty.value = '';
-      select.append(empty);
-      candidates.forEach((t) => {
-        const option = el('option', '', `${pad(t + 1)} ${teamName(t)}${isPlaced(state, t) ? '' : ' (yeni)'}`);
-        option.value = String(t);
-        select.append(option);
-      });
-      row.append(select, button('adm-btn adm-btn--ghost adm-btn--small', 'Ekle', () => {
-        const value = $('extraSelect').value;
-        if (value === '') {
-          toast('Önce listeden bir takım seç', true);
-          return;
-        }
-        editor.pool.push(Number(value));
-        editor.selected = null;
-        $('extraSelect').blur();
-        renderView();
-      }, { icon: 'plus' }));
-      box.append(row);
+  // Yedek: elenen (düzenlemede sonradan eklenen) takımlar. Tura eklenen takım buraya geri sürüklenince çıkar.
+  if (bench.length || added.size) {
+    const box = el('section', 'adm-bench');
+    box.dataset.drop = 'bench';
+    box.append(el('h3', '', 'Elenen takımlar'));
+    const where = bye !== null ? 'BAY\'ın yanındaki boş yere' : 'yukarıdaki boş yere';
+    box.append(el('p', 'adm-hint', bench.length
+      ? `Tekrar oynatmak istediğin takımı ${where} sürükle ya da üstüne dokun. Tura eklediğin takımı çıkarmak için buraya geri sürükle ya da × bas.`
+      : 'Bu tura eklediğin takımı çıkarmak için buraya geri sürükle ya da × bas.'));
+    if (bench.length) {
+      const chips = el('div', 'adm-bench__chips');
+      bench.forEach((t) => chips.append(benchChip(t)));
+      box.append(chips);
     }
-    if (extras.size) {
+    if (added.size) {
       const tags = el('div', 'adm-editor__extras');
-      [...extras].forEach((t) => tags.append(button('adm-tag', teamName(t), () => {
-        editor.pool = editor.pool.filter((x) => x !== t);
-        editor.selected = null;
-        renderView();
-      }, { icon: 'remove', label: `${teamName(t)} bu turdan çıkar` })));
+      tags.append(el('span', 'adm-editor__extraslabel', 'Bu tura eklenenler:'));
+      [...added].forEach((t) => tags.append(button('adm-tag', teamName(t), () => removeToBench(t), { icon: 'remove', label: `${teamName(t)} bu turdan çıkar` })));
       box.append(tags);
     }
     wrap.append(box);
   }
 
-  const gone = excludedWithdrawn();
-  if (gone.length) wrap.append(el('p', 'adm-hint', `Çekilen takımlar eşleşmeye alınmaz: ${gone.map(teamName).join(', ')}.`));
+  const gone = withdrawnLeftOut(state, editor.mode);
+  if (gone.length) wrap.append(el('p', 'adm-hint adm-editor__gone', `Çekilen takımlar eşleşmeye alınmaz: ${gone.map(teamName).join(', ')}.`));
 
   const bar = el('div', 'adm-editor__bar');
   const summary = editor.pool.length
-    ? `${pairs.length} maç${bye !== null ? ` · BAY: ${teamName(bye)}` : ''}`
+    ? `${pairs.length} maç${bye !== null ? ` · BAY: ${teamName(bye)}` : ' · BAY yok'}`
     : 'Maç yok';
   bar.append(el('p', 'adm-editor__summary', summary));
   const buttons = el('div', 'adm-editor__buttons');
@@ -636,8 +603,141 @@ function renderEditor() {
   return wrap;
 }
 
+// ── Sürükle-bırak ───────────────────────────────────────────────────────────
+// Fare: basıp sürükle. Dokunmatik: takımı kısa bir an basılı tut, sonra sürükle (hemen kaydırırsan
+// sayfa kayar). Bırakılabilecek yerler data-drop ile işaretli: 'team' (yer değiştir),
+// 'slot' (yedekten tura ekle), 'bench' (tura eklenen takımı çıkar).
+const HOLD_MS = 200;
+const SLOP = 8;
+let drag = null;
+let suppressClickUntil = 0;
+const dragJustEnded = () => Date.now() < suppressClickUntil;
+
+function makeDraggable(node, team, source) {
+  node.addEventListener('pointerdown', (e) => pressStart(e, node, team, source));
+  node.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+function pressStart(e, node, team, source) {
+  if (busy || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  drag = {
+    team, source, node, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY,
+    touch: e.pointerType !== 'mouse', active: false, timer: 0, ghost: null, over: null, raf: 0,
+  };
+  if (drag.touch) drag.timer = setTimeout(beginDrag, HOLD_MS);
+  window.addEventListener('pointermove', pressMove, { passive: false });
+  window.addEventListener('pointerup', pressEnd);
+  window.addEventListener('pointercancel', endDrag);
+}
+
+function pressMove(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+  if (!drag.active) {
+    if (Math.hypot(drag.x - drag.x0, drag.y - drag.y0) <= SLOP) return;
+    if (drag.touch) return endDrag(); // basılı tutmadan kaydırdı: sayfa kaysın
+    beginDrag();
+  }
+  e.preventDefault();
+  moveGhost();
+  findTarget();
+}
+
+function beginDrag() {
+  if (!drag || drag.active || !editor) return;
+  clearTimeout(drag.timer);
+  drag.active = true;
+  const rect = drag.node.getBoundingClientRect();
+  drag.dx = drag.x0 - rect.left;
+  drag.dy = drag.y0 - rect.top;
+  const ghost = drag.node.cloneNode(true);
+  ghost.classList.remove('is-selected', 'is-target', 'is-moved');
+  ghost.classList.add('adm-drag-ghost');
+  ghost.removeAttribute('data-drop');
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  document.body.append(ghost);
+  drag.ghost = ghost;
+  drag.node.classList.add('is-dragging');
+  document.body.classList.add('adm-dragging');
+  for (const zone of $('view').querySelectorAll('[data-drop]')) {
+    if (canDrop(zone)) zone.classList.add('is-droppable');
+  }
+  navigator.vibrate?.(12);
+  moveGhost();
+  findTarget();
+  drag.raf = requestAnimationFrame(autoScroll);
+}
+
+function canDrop(zone) {
+  if (!zone || !drag || !editor) return false;
+  const kind = zone.dataset.drop;
+  if (kind === 'team') return drag.source === 'pool' && Number(zone.dataset.team) !== drag.team;
+  if (kind === 'slot') return drag.source === 'bench';
+  if (kind === 'bench') return drag.source === 'pool' && addedTeams(state, editor.mode, editor.pool).includes(drag.team);
+  return false;
+}
+
+function moveGhost() {
+  drag.ghost.style.transform = `translate(${drag.x - drag.dx}px, ${drag.y - drag.dy}px) rotate(-1.5deg)`;
+}
+
+function findTarget() {
+  const hit = document.elementFromPoint(drag.x, drag.y)?.closest('[data-drop]');
+  const zone = canDrop(hit) ? hit : null;
+  if (zone === drag.over) return;
+  drag.over?.classList.remove('is-over');
+  zone?.classList.add('is-over');
+  drag.over = zone;
+}
+
+/** Ekranın üst/alt kenarına yaklaşınca sayfayı kaydırır (uzun listede aşağıdaki BAY'a ulaşmak için). */
+function autoScroll() {
+  if (!drag?.active) return;
+  const barTop = document.querySelector('.adm-editor__bar')?.getBoundingClientRect().top ?? window.innerHeight;
+  const top = 130;
+  const bottom = Math.min(window.innerHeight, barTop) - 30;
+  let dy = 0;
+  if (drag.y < top) dy = -Math.min(20, (top - drag.y) / 4 + 3);
+  else if (drag.y > bottom) dy = Math.min(20, (drag.y - bottom) / 4 + 3);
+  if (dy) {
+    const before = window.scrollY;
+    window.scrollBy(0, dy);
+    if (window.scrollY !== before) findTarget();
+  }
+  drag.raf = requestAnimationFrame(autoScroll);
+}
+
+function pressEnd(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const { active, over, team } = drag;
+  if (active) suppressClickUntil = Date.now() + 400; // bırakınca oluşan tıklama seçim yapmasın
+  endDrag();
+  if (!active || !over || !editor) return;
+  const kind = over.dataset.drop;
+  if (kind === 'team') swapInEditor(team, Number(over.dataset.team));
+  else if (kind === 'slot') addFromBench(team);
+  else if (kind === 'bench') removeToBench(team);
+}
+
+function endDrag(e) {
+  if (!drag || (e && e.pointerId !== drag.id)) return;
+  clearTimeout(drag.timer);
+  cancelAnimationFrame(drag.raf);
+  drag.ghost?.remove();
+  drag.node.classList.remove('is-dragging');
+  drag.over?.classList.remove('is-over');
+  document.body.classList.remove('adm-dragging');
+  for (const zone of document.querySelectorAll('.is-droppable')) zone.classList.remove('is-droppable');
+  window.removeEventListener('pointermove', pressMove);
+  window.removeEventListener('pointerup', pressEnd);
+  window.removeEventListener('pointercancel', endDrag);
+  drag = null;
+}
+
 async function saveEditor() {
-  const { pairs, bye } = editorPairs();
+  const { pairs, bye } = poolRound(editor.pool);
   const mode = editor.mode;
   const error = mode === 'new' ? validateNewRound(state, pairs, bye) : validateEdit(state, pairs, bye);
   if (error) {
@@ -774,34 +874,88 @@ function renderTeams() {
     if (counts.eliminated) parts.push(`${counts.eliminated} elendi`);
   }
   if (counts.withdrawn) parts.push(`${counts.withdrawn} çekildi`);
+  wrap.append(pairingCallout());
   wrap.append(el('p', 'adm-summary', parts.join(' · ')));
 
   const list = el('ol', 'adm-teamrows');
   state.teams.forEach((name, t) => {
     const st = teamStatus(state, t);
     const li = el('li', `adm-teamrow adm-teamrow--${st}`);
-    li.append(el('span', 'adm-teamrow__no', pad(t + 1)));
-    const nameInput = el('input', 'adm-text adm-teamrow__name');
-    nameInput.value = name;
-    nameInput.maxLength = MAX_NAME;
-    nameInput.enterKeyHint = 'done';
-    nameInput.setAttribute('aria-label', `${t + 1}. takımın adı`);
-    nameInput.addEventListener('change', () => renameFromInput(t, nameInput));
-    nameInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') nameInput.blur();
-      if (e.key === 'Escape') {
-        nameInput.value = state.teams[t];
-        nameInput.blur();
-      }
-    });
-    li.append(nameInput, el('span', `adm-badge adm-badge--${st}`, STATUS_TEXT[st]), teamAction(t, st));
+    li.append(el('span', 'adm-teamrow__no', pad(t + 1)), nameCell(t, name), el('span', `adm-badge adm-badge--${st}`, STATUS_TEXT[st]), teamAction(t, st));
     list.append(li);
   });
   wrap.append(list);
   wrap.append(el('p', 'adm-hint', isStarted(state)
-    ? 'Ada dokunup düzeltebilirsin. Oynamış takım silinemez: gelemeyen takımı "Çekildi" ile işaretle. Yeni eklenen takım sonraki tura girer.'
-    : 'Ada dokunup düzeltebilirsin. Eşleşmeleri ve BAY\'ı turnuvayı başlatırken sen belirlersin.'));
+    ? 'Adı düzeltmek için kalem simgesine bas. Oynamış takım silinemez: gelemeyen takımı "Çekildi" ile işaretle. Yeni eklenen takım sonraki tura girer.'
+    : 'Adı düzeltmek için kalem simgesine bas. Kimin kimle oynayacağını ve BAY\'ı turu başlatırken sürükle-bırak ile belirlersin.'));
   return wrap;
+}
+
+/** Takım adı; kalemle düzenlenir (ad değiştirmek eşleşmeyi değiştirmez). */
+function nameCell(t, name) {
+  const cell = el('div', 'adm-teamrow__namecell');
+  if (renaming !== t) {
+    cell.append(el('span', 'adm-teamrow__label', name));
+    cell.append(button('adm-iconbtn adm-teamrow__edit', '', () => {
+      renaming = t;
+      renderView();
+    }, { icon: 'edit', label: `${name} adını düzenle` }));
+    return cell;
+  }
+  const input = el('input', 'adm-text adm-teamrow__name');
+  input.value = name;
+  input.maxLength = MAX_NAME;
+  input.enterKeyHint = 'done';
+  input.setAttribute('aria-label', `${t + 1}. takımın yeni adı`);
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    renaming = null;
+    if (commit) renameFromInput(t, input);
+    renderView();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      finish(true);
+    } else if (e.key === 'Escape') {
+      finish(false);
+    }
+  });
+  input.addEventListener('blur', () => finish(true));
+  cell.append(input);
+  requestAnimationFrame(() => {
+    input.focus();
+    input.select();
+  });
+  return cell;
+}
+
+/** Takımlar sekmesinde: eşleşmeler burada değil, eşleştirme ekranında ayarlanır. */
+function pairingCallout() {
+  const box = el('div', 'adm-callout adm-callout--compact');
+  box.append(el('p', 'adm-callout__title', 'Kim kimle oynayacak?'));
+  let text;
+  let action = null;
+  if (getChampion(state) !== null) {
+    text = 'Turnuva bitti. Yeniden eşleştirmek için Ayarlar → "Turnuvayı baştan başlat".';
+  } else if (!isStarted(state) || (roundComplete(state, lastRound(state)) && canStartNextRound(state))) {
+    if (aliveTeams(state).length < MIN_TEAMS && !isStarted(state)) {
+      text = `Eşleştirmek için en az ${MIN_TEAMS} takım gerekli.`;
+    } else {
+      text = 'Eşleştirme ekranında takımları sürükleyip bırakarak kimin kimle oynayacağını ve BAY\'ı belirle.';
+      action = [isStarted(state) ? 'Sonraki turu eşleştir' : 'Eşleştir ve başlat', () => openEditor('new')];
+    }
+  } else if (canEditRound()) {
+    text = 'Bu turun oynanmamış maçlarını sürükle-bırak ile yeniden eşleştirebilirsin (BAY takımına rakip vermek dahil).';
+    action = ['Eşleşmeleri düzenle', () => openEditor('edit')];
+  } else {
+    text = 'Bu turun eşleşmeleri kuruldu. Tur bitince sonraki turu eşleştirirsin.';
+  }
+  box.append(el('p', '', text));
+  if (action) box.append(button('adm-btn adm-btn--ghost adm-btn--small', action[0], action[1]));
+  return box;
 }
 
 // ── Ayarlar ─────────────────────────────────────────────────────────────────
@@ -871,6 +1025,10 @@ function showBanner(text, isError = false) {
 
 async function init() {
   for (const t of $('tabs').querySelectorAll('[data-tab]')) t.addEventListener('click', () => go(t.dataset.tab));
+  // Dokunmatikte takım sürüklenirken sayfa kaymasın.
+  document.addEventListener('touchmove', (e) => {
+    if (drag?.active) e.preventDefault();
+  }, { passive: false });
   $('view').addEventListener('focusout', () => {
     // Bir alandan çıkınca bekleyen güncellemeyi çiz (odak başka bir alana geçmiyorsa).
     setTimeout(() => {
