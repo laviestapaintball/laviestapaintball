@@ -7,9 +7,9 @@
 // "admin anahtarı" üretilir ve her yazmada `adminKey` yoluna sunucu saatiyle birlikte yazılır.
 // database.rules.json yalnızca doğru anahtarla, aynı anda yapılan yazmalara izin verir.
 
-import { firebaseConfig } from '../firebase-config.js?v=8';
-import { normalize } from './bracket.js?v=8';
-import { toAdminKey } from './credentials.js?v=8';
+import { firebaseConfig } from '../firebase-config.js?v=9';
+import { normalize } from './bracket.js?v=9';
+import { toAdminKey } from './credentials.js?v=9';
 
 const SDK = 'https://www.gstatic.com/firebasejs/12.6.0';
 const DB_PATH = 'tournament';

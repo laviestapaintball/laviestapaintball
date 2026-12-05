@@ -1482,3 +1482,672 @@ button, input { font: inherit; color: inherit; }
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* ==========================================================
+   12. Density 3: a very crowded side. JS sets --row-h so cards always fit.
+   ========================================================== */
+.lv-screen[data-density="3"] .match__meta { display: none; }
+.lv-screen[data-density="3"] .match__teams { gap: 1px; }
+.lv-screen[data-density="3"] .team {
+  height: var(--row-h, 18px);
+  grid-template-columns: 18px minmax(0, 1fr) 10px;
+  padding: 0 5px;
+}
+.lv-screen[data-density="3"] .team__name,
+.lv-screen[data-density="3"] .team__name--long,
+.lv-screen[data-density="3"] .team__name--xlong { font-size: calc(var(--row-h, 18px) * 0.72); }
+.lv-screen[data-density="3"] .team__seed { font-size: calc(var(--row-h, 18px) * 0.55); }
+.lv-screen[data-density="3"] .team__mark { transform: scale(0.45); transform-origin: right center; }
+.lv-screen[data-density="3"] .round__title { font-size: 18px; }
+.lv-screen[data-density="3"] .round__count { font-size: 10px; }
+.lv-screen[data-density="3"] .match--final .team { height: 44px; padding: 0 10px; grid-template-columns: 26px minmax(0, 1fr) 14px; }
+.lv-screen[data-density="3"] .match--final .team__name { font-size: 24px; }
+.lv-screen[data-density="3"] .match--final .match__meta { display: flex; height: 22px; }
+.screen--champion[data-density="3"] .match--final .team { height: 36px; }
+.screen--champion[data-density="3"] .match--final .team__name { font-size: 20px; }
+
+/* ==========================================================
+   13. Admin v3: status card, main tabs, round-by-round pairing,
+   team status chips. Mobile-first; phone at 360–430px is the main target.
+   ========================================================== */
+.adm-btn svg,
+.adm-tag svg,
+.adm-iconbtn svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.adm-toast {
+  width: max-content;
+  text-align: center;
+}
+
+.adm-sr,
+.adm-match__vs {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Status card: where the tournament is and the one next action. */
+.adm-status {
+  display: grid;
+  gap: 6px;
+  margin: 16px 16px 0;
+  padding: 16px 16px 16px 18px;
+  background: var(--color-panel);
+  box-shadow: inset 3px 0 0 var(--color-gold);
+}
+
+.adm-status__kicker {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-gold);
+}
+
+.adm-status__kicker:empty {
+  display: none;
+}
+
+.adm-status__title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.adm-status__text {
+  color: var(--color-muted);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-status__text:empty {
+  display: none;
+}
+
+.adm-status .adm-btn {
+  margin-top: 8px;
+}
+
+.adm-status .adm-btn[hidden] {
+  display: none;
+}
+
+/* Main tabs: equal thirds, stuck under the header. */
+.adm-tabs--main {
+  position: sticky;
+  top: 64px;
+  z-index: 2;
+  margin-top: 12px;
+  padding: 0;
+}
+
+.adm-tabs--main[hidden] {
+  display: none;
+}
+
+.adm-tabs--main .adm-tab {
+  flex: 1 1 0;
+}
+
+.adm-view {
+  padding-bottom: 32px;
+}
+
+.adm-empty {
+  padding: 20px 16px;
+  background: var(--color-panel);
+  color: var(--color-muted);
+  font-size: 16px;
+}
+
+/* Match cards */
+.adm-match[data-state="open"] .adm-match__status {
+  color: var(--color-gold);
+}
+
+.adm-match[data-state="waiting"] {
+  box-shadow: inset 3px 0 0 var(--color-lose);
+}
+
+.adm-match__status--alert {
+  color: var(--color-lose-text);
+}
+
+.adm-match__foot--choice {
+  display: grid;
+  gap: 10px;
+  justify-content: stretch;
+  padding: 10px 12px 10px;
+}
+
+.adm-match__note {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.adm-match__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.adm-match__actions .adm-btn {
+  flex: 1 1 auto;
+}
+
+.adm-callout {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 16px;
+  background: var(--color-panel);
+  box-shadow: inset 3px 0 0 var(--color-gold);
+  font-size: 15px;
+}
+
+.adm-roundtools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.adm-roundtools .adm-btn {
+  flex: 1 1 auto;
+}
+
+/* Earlier rounds, read-only */
+.adm-past {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-rule);
+}
+
+.adm-past__title {
+  margin-bottom: 8px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 22px;
+}
+
+.adm-history {
+  margin-bottom: 8px;
+  background: var(--color-panel);
+}
+
+.adm-history summary {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.adm-history__list {
+  display: grid;
+  gap: 2px;
+  padding: 0 8px 10px;
+  list-style: none;
+}
+
+.adm-history__row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 6px;
+  font-size: 15px;
+}
+
+.adm-history__no {
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-history__team {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.adm-history__team.is-won {
+  color: var(--color-gold);
+  font-weight: 700;
+}
+
+.adm-history__team.is-lost {
+  color: var(--color-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-strike);
+  text-decoration-thickness: 2px;
+}
+
+/* Pairing editor: tap one team, then another, to swap them. */
+.adm-editor__help {
+  min-height: 3em;
+  margin-bottom: 14px;
+  color: var(--color-muted);
+  font-size: 15px;
+}
+
+.adm-editor__help.is-picking {
+  color: var(--color-gold);
+  font-weight: 600;
+}
+
+.adm-pairlist {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+}
+
+.adm-pairrow {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  background: var(--color-panel);
+}
+
+.adm-pairrow__no {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-pairrow--bye .adm-pairrow__no {
+  color: var(--color-gold);
+}
+
+.adm-pairrow__teams {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 6px;
+}
+
+.adm-pairrow__vs,
+.adm-pairrow__byenote {
+  align-self: center;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.adm-pairrow__byenote {
+  grid-column: 2 / 4;
+  text-transform: none;
+  font-weight: 500;
+}
+
+.adm-chip {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  column-gap: 8px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 6px 10px;
+  background: var(--color-row);
+  border: 0;
+  color: var(--color-fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.adm-chip:hover {
+  background: var(--color-row-hover);
+}
+
+.adm-chip__seed {
+  align-self: center;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-chip__name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 21px;
+  line-height: 1.1;
+}
+
+.adm-chip__tag {
+  grid-column: 2;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-gold);
+}
+
+.adm-chip.is-target {
+  box-shadow: inset 0 0 0 1px var(--color-rule);
+}
+
+.adm-chip.is-selected {
+  background: var(--color-gold);
+  color: var(--color-gold-ink);
+}
+
+.adm-chip.is-selected .adm-chip__seed,
+.adm-chip.is-selected .adm-chip__tag {
+  color: var(--color-gold-ink);
+}
+
+.adm-editor__tools {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.adm-editor__tools .adm-btn {
+  flex: 1 1 0;
+}
+
+.adm-editor__extra {
+  margin-top: 20px;
+  padding: 16px;
+  background: var(--color-panel);
+}
+
+.adm-editor__extra h3 {
+  margin-bottom: 8px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 22px;
+}
+
+.adm-editor__extra .adm-hint {
+  margin: 0 0 12px;
+}
+
+.adm-editor__extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.adm-tag {
+  display: inline-flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  background: var(--color-row);
+  border: 0;
+  color: var(--color-fg);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.adm-tag:hover {
+  color: var(--color-lose-text);
+}
+
+.adm-editor > .adm-hint:last-of-type {
+  margin-top: 16px;
+}
+
+/* Sticky save bar at the bottom of the screen while pairing. */
+.adm-editor__bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: grid;
+  gap: 10px;
+  margin: 20px -16px 0;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--color-header);
+  box-shadow: inset 0 2px 0 var(--color-gold);
+}
+
+.adm-editor__summary {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.adm-editor__buttons {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+}
+
+/* Inputs shared by the add form, editor select and team rows */
+.adm-addform {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.adm-editor__extra .adm-addform {
+  margin-bottom: 0;
+}
+
+.adm-text,
+.adm-select {
+  min-width: 0;
+  height: 48px;
+  padding: 0 12px;
+  background: var(--color-row);
+  border: 0;
+  border-radius: 0;
+  color: var(--color-fg);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.adm-text::placeholder {
+  color: var(--color-muted);
+}
+
+.adm-addform .adm-btn--small {
+  min-height: 48px;
+}
+
+/* Team list with a status chip per team */
+.adm-teamrows {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+  list-style: none;
+}
+
+.adm-teamrows .adm-teamrow {
+  grid-template-columns: 26px minmax(0, 1fr) auto auto;
+  gap: 8px;
+  padding: 4px 4px 4px 10px;
+}
+
+.adm-teamrows .adm-teamrow input {
+  height: 44px;
+}
+
+.adm-teamrow--withdrawn .adm-teamrow__name,
+.adm-teamrow--eliminated .adm-teamrow__name {
+  color: var(--color-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-strike);
+  text-decoration-thickness: 2px;
+}
+
+.adm-teamrow__act {
+  min-width: 44px;
+}
+
+.adm-teamrow__act.adm-btn--small {
+  padding: 0 10px;
+  font-size: 16px;
+}
+
+.adm-badge {
+  padding: 4px 7px;
+  background: var(--color-row);
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.adm-badge--playing,
+.adm-badge--new {
+  color: var(--color-fg);
+  box-shadow: inset 0 0 0 1px var(--color-rule);
+}
+
+.adm-badge--advanced,
+.adm-badge--bye {
+  color: var(--color-gold);
+}
+
+.adm-badge--champion {
+  background: var(--color-gold);
+  color: var(--color-gold-ink);
+}
+
+.adm-badge--eliminated,
+.adm-badge--withdrawn {
+  background: transparent;
+  color: var(--color-lose-text);
+}
+
+.adm-iconbtn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  border: 0;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.adm-iconbtn:hover:not(:disabled) {
+  background: var(--color-row);
+  color: var(--color-lose-text);
+}
+
+.adm-iconbtn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+/* Settings */
+.adm-card {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 8px;
+}
+
+.adm-card .adm-event {
+  margin-bottom: 8px;
+}
+
+.adm-card .adm-hint {
+  margin: 8px 0 0;
+}
+
+.adm-settings .adm-danger {
+  margin: 20px -16px 0;
+}
+
+.adm-help {
+  padding: 24px 0 8px;
+  border-top: 1px solid var(--color-rule);
+  color: var(--color-muted);
+  font-size: 15px;
+}
+
+.adm-help h2 {
+  margin-bottom: 12px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 24px;
+  color: var(--color-fg);
+}
+
+.adm-help ol {
+  display: grid;
+  gap: 8px;
+  padding-left: 20px;
+}
+
+/* Before the start every team is "waiting": the chip says nothing new. */
+.adm-badge--waiting {
+  display: none;
+}
+
+/* Narrow phones: the status chip moves under the name, so the name keeps its width. */
+@media (max-width: 420px) {
+  .adm-teamrows .adm-teamrow {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+
+  .adm-teamrows .adm-teamrow__no {
+    grid-row: 1;
+  }
+
+  .adm-teamrows .adm-badge {
+    grid-row: 2;
+    grid-column: 2;
+    justify-self: start;
+    margin-bottom: 4px;
+  }
+
+  .adm-teamrows .adm-teamrow__act {
+    grid-row: 1;
+    grid-column: 3;
+  }
+}
+
+@media (min-width: 640px) {
+  .adm-pairlist {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .adm-pairrow--bye {
+    grid-column: 1 / -1;
+  }
+
+  .adm-editor__bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .adm-editor__buttons {
+    grid-template-columns: auto auto;
+  }
+}

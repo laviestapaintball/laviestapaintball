@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=8">
+  <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body class="adm-body" data-view="loading">
 
@@ -57,47 +57,27 @@
 
     <p class="adm-banner" id="modeBanner" hidden></p>
 
-    <div id="bracketArea">
-      <nav class="adm-tabs" role="tablist" aria-label="Tur seçimi" id="tabs"></nav>
-      <main id="panels"></main>
-    </div>
-
-    <!-- Takımlar -->
-    <section class="adm-setup" aria-labelledby="setup-title">
-      <h2 id="setup-title">Takımlar</h2>
-      <p class="adm-hint">Takımları istediğin zaman ekleyip çıkarabilirsin. Tablo takım sayısına göre kendini kurar. Bir turda takım sayısı tekse sadece 1 takım BAY geçer. Kura Çek takım numaralarını değiştirmez, sadece kimin kimle oynayacağını belirler. Maçlar başladıktan sonra × ile çıkarılan takım <strong>çekildi</strong> sayılır: tablo bozulmaz, rakibi hükmen (BAY gibi) geçer, sonuçlar silinmez.</p>
-      <label class="adm-event" for="eventName">
-        Etkinlik adı
-        <input id="eventName" type="text" maxlength="60" placeholder="Turnuva Tablosu">
-      </label>
-      <p class="adm-summary" id="teamSummary"></p>
-      <ol class="adm-teamlist" id="teamList"></ol>
-      <button class="adm-btn adm-btn--ghost adm-btn--block adm-add" type="button" id="addTeamBtn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-        Takım ekle
-      </button>
-      <div class="adm-actions">
-        <button class="adm-btn adm-btn--ghost adm-btn--block" type="button" id="shuffleBtn">Kura Çek</button>
-        <button class="adm-btn adm-btn--primary adm-btn--block" type="button" id="saveTeamsBtn">Turnuvayı Başlat</button>
-      </div>
-      <p class="adm-hint" id="teamsHint"></p>
+    <!-- Durum: turnuva nerede, sıradaki iş ne -->
+    <section class="adm-status" id="statusCard" aria-live="polite">
+      <p class="adm-status__kicker" id="statusKicker"></p>
+      <h1 class="adm-status__title" id="statusTitle">Yükleniyor…</h1>
+      <p class="adm-status__text" id="statusText"></p>
+      <button class="adm-btn adm-btn--primary adm-btn--block" type="button" id="primaryBtn" hidden></button>
     </section>
 
-    <!-- Sıfırlama -->
-    <section class="adm-danger" aria-labelledby="reset-title">
-      <h2 id="reset-title">Sıfırlama</h2>
-      <p>Sonuçlar silinir, takımlar kalır. Tamamen silme geri alınamaz.</p>
-      <div class="adm-danger__actions">
-        <button class="adm-btn adm-btn--ghost adm-btn--block" type="button" id="resetResultsBtn">Sonuçları Sıfırla</button>
-        <button class="adm-btn adm-btn--danger adm-btn--block" type="button" id="deleteBtn">Turnuvayı Tamamen Sil</button>
-      </div>
-    </section>
+    <nav class="adm-tabs adm-tabs--main" role="tablist" aria-label="Bölümler" id="tabs">
+      <button class="adm-tab" type="button" role="tab" data-tab="matches" id="tab-matches">Maçlar</button>
+      <button class="adm-tab" type="button" role="tab" data-tab="teams" id="tab-teams">Takımlar</button>
+      <button class="adm-tab" type="button" role="tab" data-tab="settings" id="tab-settings">Ayarlar</button>
+    </nav>
+
+    <main class="adm-view" id="view"></main>
 
   </div>
 </div>
 
 <div class="adm-toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/admin.js?v=8"></script>
+<script type="module" src="js/admin.js?v=9"></script>
 </body>
 </html>

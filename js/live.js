@@ -1,22 +1,24 @@
 // Canlı ekran: sadece okur, her veri değişikliğinde tabloyu günceller.
+// Turlar admin'de elle kurulur; henüz kurulmamış turlar boş kartlarla gösterilir.
 // Yerleşim (kart konumları, bağlantı çizgileri, yoğunluk) js/layout.js'te hesaplanır.
 import {
-  DEFAULT_TITLE, getStructure, getMatchTeams, getByeTeam, getWinner, getWinnerSide, getChampion,
-  getResultKind, isWithdrawn,
-} from './bracket.js?v=8';
-import { computeLayout, CANVAS_W } from './layout.js?v=8';
-import { createStore } from './store.js?v=8';
+  DEFAULT_TITLE, createTournament, getPlan, getMatchTeams, getByeTeam, getWinner, getWinnerSide,
+  getChampion, isWithdrawn, isWalkover, isStarted, lastRound, roundComplete, matchNumber,
+} from './bracket.js?v=9';
+import { computeLayout, CANVAS_W } from './layout.js?v=9';
+import { createStore } from './store.js?v=9';
 
 const SCREEN_W = 1920;
 const SCREEN_H = 1080;
 const EMPTY_TEAM_COUNT = 16; // turnuva yokken gösterilen boş tablo
+const EMPTY_STATE = createTournament(Array.from({ length: EMPTY_TEAM_COUNT }, (_, i) => `Takım ${i + 1}`));
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const $ = (id) => document.getElementById(id);
 
-const cards = new Map(); // düğüm anahtarı → { el, status, rows, kind, round, index }
+const cards = new Map(); // kart anahtarı → { el, status, rows, kind, round, index }
 let edges = []; // { el, child }
-let builtKey = null; // `${takımSayısı}|${şampiyonModu}`
+let builtKey = null; // planın yapısı + şampiyon modu; değişince yeniden kurulur
 let connection = 'connecting'; // connecting | live | test | offline | error
 let current = null;
 
@@ -29,25 +31,20 @@ function el(tag, className, text) {
   return node;
 }
 
-/** Tur başına maç numarası başlangıçları. */
-function matchOffsets(teamCount) {
-  const offsets = [];
-  let n = 0;
-  for (const round of getStructure(teamCount).rounds) {
-    offsets.push(n);
-    n += round.matches.length;
-  }
-  return offsets;
+// ── Yapı (turlar/eşleşmeler veya şampiyon modu değişince yeniden kurulur) ────
+function cardLabel(node) {
+  if (node.kind === 'match') return `Maç ${pad(node.number)}`;
+  if (node.kind === 'bye' || node.kind === 'slotbye') return 'BAY';
+  return node.final ? 'Final' : 'Sonraki tur';
 }
 
-// ── Yapı (takım sayısı veya şampiyon modu değişince yeniden kurulur) ────────
-function buildCard(node, offsets) {
+function buildCard(node) {
   const article = el('article', node.final ? 'match match--final lv-node' : 'match lv-node');
   article.style.left = `${node.x}px`;
   article.style.top = `${node.y}px`;
   article.style.width = `${node.w}px`;
   const meta = el('header', 'match__meta');
-  meta.append(el('span', '', node.kind === 'bye' ? 'BAY' : `Maç ${pad(offsets[node.round] + node.index + 1)}`));
+  meta.append(el('span', '', cardLabel(node)));
   const status = el('span', 'match__status');
   meta.append(status);
   const list = el('ul', 'match__teams');
@@ -65,35 +62,45 @@ function buildCard(node, offsets) {
   return article;
 }
 
-function buildHeader(column, layout, rounds, offsets) {
+function buildHeader(column, layout, plan) {
+  const round = plan.rounds[column.round];
   const head = el('header', 'round__head lv-col-head');
   head.style.left = `${column.x}px`;
   head.style.top = `${layout.headTop}px`;
   head.style.width = `${column.w}px`;
-  head.append(el('h2', 'round__title', rounds[column.round].name));
+  head.append(el('h2', 'round__title', round.name));
   const inColumn = layout.nodes.filter((n) => n.column === column.column);
-  const numbers = inColumn.filter((n) => n.kind === 'match').map((n) => offsets[n.round] + n.index + 1);
-  const hasBye = inColumn.some((n) => n.kind === 'bye');
   let label = '';
-  if (numbers.length) {
-    const lo = Math.min(...numbers);
-    const hi = Math.max(...numbers);
-    label = lo === hi ? `Maç ${lo}` : `Maç ${lo}–${hi}`;
+  if (round.projected) {
+    label = column.w < 160 ? 'Bekleniyor' : 'Eşleşme bekleniyor'; // dar sütunda kısa yazı
+  } else {
+    const numbers = inColumn.filter((n) => n.kind === 'match').map((n) => n.number);
+    if (numbers.length) {
+      const lo = Math.min(...numbers);
+      const hi = Math.max(...numbers);
+      label = lo === hi ? `Maç ${lo}` : `Maç ${lo}–${hi}`;
+    }
+    if (inColumn.some((n) => n.kind === 'bye')) label = label ? `${label} · BAY` : 'BAY';
   }
-  if (hasBye) label = label ? `${label} · BAY` : 'BAY';
   head.append(el('span', 'round__count', label));
   return head;
 }
 
-function build(teamCount, champion) {
-  const layout = computeLayout(teamCount, champion);
-  const { rounds } = getStructure(teamCount);
-  const offsets = matchOffsets(teamCount);
+function planKey(plan, champion) {
+  const parts = plan.rounds.map((round) => round.cards.map((c) => `${c.key}>${plan.parent.get(c.key) ?? '-'}`).join(','));
+  return `${champion}|${parts.join('|')}`;
+}
+
+function build(plan, champion) {
+  const layout = computeLayout(plan, champion);
   const bracket = $('bracket');
   bracket.replaceChildren();
   cards.clear();
   edges = [];
-  $('screen').dataset.density = String(layout.density);
+  const screen = $('screen');
+  screen.dataset.density = String(layout.density);
+  if (layout.rowHeight) screen.style.setProperty('--row-h', `${layout.rowHeight}px`);
+  else screen.style.removeProperty('--row-h');
 
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', 'lv-links');
@@ -109,9 +116,8 @@ function build(teamCount, champion) {
   }
   bracket.append(svg);
 
-  layout.columns.forEach((column) => bracket.append(buildHeader(column, layout, rounds, offsets)));
-  layout.nodes.forEach((node) => bracket.append(buildCard(node, offsets)));
-  builtKey = `${teamCount}|${champion}`;
+  layout.columns.forEach((column) => bracket.append(buildHeader(column, layout, plan)));
+  layout.nodes.forEach((node) => bracket.append(buildCard(node)));
 }
 
 // ── Güncelleme ──────────────────────────────────────────────────────────────
@@ -132,58 +138,62 @@ function setRow(row, state, team, label, cls) {
 
 const OUT_CLASS = ' team--lost team--withdrawn'; // çekilen takım: üstü kırmızı çizili
 
+function setCardState(card, cls, status) {
+  const base = card.el.className.replace(/ match--(ready|waiting|bye)/g, '');
+  card.el.className = base + cls;
+  card.status.textContent = status;
+}
+
 function updateCard(card, state) {
-  if (card.kind === 'bye') {
-    const team = state ? getByeTeam(state, card.round) : null;
-    const out = Boolean(state) && isWithdrawn(state, team);
-    setRow(card.rows[0], state, team, '—', team === null ? 'team team--empty' : out ? `team${OUT_CLASS}` : 'team');
-    setRow(card.rows[1], state, null, 'BAY', 'team team--empty team--bye');
-    card.rows.forEach((row) => row.mark.replaceChildren());
-    card.el.className = card.el.className.replace(/ match--(ready|waiting|bye)/g, '') + ' match--bye';
-    card.status.textContent = team === null ? 'Bekleniyor' : out ? 'Çekildi' : 'Geçti';
+  card.rows.forEach((row) => row.mark.replaceChildren());
+  if (card.kind === 'slot' || card.kind === 'slotbye') {
+    setRow(card.rows[0], state, null, '—', 'team team--empty');
+    setRow(card.rows[1], state, null, card.kind === 'slotbye' ? 'BAY' : '—', `team team--empty${card.kind === 'slotbye' ? ' team--bye' : ''}`);
+    setCardState(card, card.kind === 'slotbye' ? ' match--bye' : ' match--waiting', 'Bekleniyor');
     return;
   }
-  const teams = state ? getMatchTeams(state, card.round, card.index) : [null, null];
-  const known = teams.map((t) => t !== null && Boolean(state));
-  const side = state ? getWinnerSide(state, card.round, card.index) : null;
-  const kind = state ? getResultKind(state, card.round, card.index) : null;
-  const decided = side !== null && known[0] && known[1];
+  if (card.kind === 'bye') {
+    const team = getByeTeam(state, card.round);
+    const out = isWithdrawn(state, team);
+    setRow(card.rows[0], state, team, '—', out ? `team${OUT_CLASS}` : 'team');
+    setRow(card.rows[1], state, null, 'BAY', 'team team--empty team--bye');
+    setCardState(card, ' match--bye', out ? 'Çekildi' : 'Geçti');
+    return;
+  }
+  const teams = getMatchTeams(state, card.round, card.index);
+  const side = getWinnerSide(state, card.round, card.index);
+  const walkover = isWalkover(state, card.round, card.index);
+  const decided = side !== null;
+  const outOf = (s) => isWithdrawn(state, teams[s]) && (!decided || (walkover && side !== s));
   card.rows.forEach((row, s) => {
-    // Çekilmeden önce oynanmış maçta takım normal gösterilir; sonrasında üstü çizili.
-    const out = known[s] && kind !== 'played' && isWithdrawn(state, teams[s]);
+    const out = outOf(s);
     let cls = 'team';
-    if (!known[s]) cls += ' team--empty';
-    else if (out) cls += OUT_CLASS;
+    if (out) cls += OUT_CLASS;
     else if (decided) cls += side === s ? ' team--won' : ' team--lost';
-    setRow(row, state, known[s] ? teams[s] : null, '—', cls);
-    row.mark.replaceChildren();
+    setRow(row, state, teams[s], '—', cls);
     if (out) row.mark.append(el('span', 'sr-only', 'Çekildi'));
-    else if (known[s] && decided) row.mark.append(el('span', 'sr-only', side === s ? 'Kazandı' : 'Elendi'));
+    else if (decided) row.mark.append(el('span', 'sr-only', side === s ? 'Kazandı' : 'Elendi'));
   });
-  const ready = known[0] && known[1] && !decided;
-  const base = card.el.className.replace(/ match--(ready|waiting|bye)/g, '');
-  card.el.className = base + (ready ? ' match--ready' : decided ? '' : ' match--waiting');
-  card.status.textContent = ready ? 'Hazır' : kind === 'walkover' ? 'Hükmen' : decided ? '' : 'Bekleniyor';
+  const blocked = !decided && (outOf(0) || outOf(1));
+  if (decided) setCardState(card, '', walkover ? 'Hükmen' : '');
+  else if (blocked) setCardState(card, ' match--waiting', 'Bekleniyor');
+  else setCardState(card, ' match--ready', 'Hazır');
 }
 
 function advanced(state, key) {
-  if (!state) return false;
   const card = cards.get(key);
   if (!card) return false;
-  return card.kind === 'bye' ? getByeTeam(state, card.round) !== null : getWinner(state, card.round, card.index) !== null;
+  if (card.kind === 'bye') return getByeTeam(state, card.round) !== null;
+  if (card.kind === 'match') return getWinner(state, card.round, card.index) !== null;
+  return false;
 }
 
-function nextReadyMatch(state) {
-  const { rounds } = getStructure(state.teams.length);
-  let number = 0;
-  for (let r = 0; r < rounds.length; r++) {
-    for (let i = 0; i < rounds[r].matches.length; i++) {
-      number++;
-      const [a, b] = getMatchTeams(state, r, i);
-      if (a !== null && b !== null && getWinnerSide(state, r, i) === null) return number;
-    }
-  }
-  return null;
+/** Son turda sonucu girilmemiş ilk maçın numarası. */
+function nextOpenMatch(state) {
+  if (!isStarted(state)) return null;
+  const L = lastRound(state);
+  const index = state.rounds[L].matches.findIndex((_, i) => getWinnerSide(state, L, i) === null);
+  return index === -1 ? null : matchNumber(state, L, index);
 }
 
 function setNextInfo(parts) {
@@ -194,34 +204,40 @@ function setNextInfo(parts) {
 
 function update(state) {
   current = state;
-  const teamCount = state ? state.teams.length : EMPTY_TEAM_COUNT;
+  const view = state ?? EMPTY_STATE;
   const champ = state ? getChampion(state) : null;
   const championMode = champ !== null;
   const screen = $('screen');
   screen.classList.toggle('screen--champion', championMode);
-  if (builtKey !== `${teamCount}|${championMode}`) build(teamCount, championMode);
+  const plan = getPlan(view);
+  const key = planKey(plan, championMode);
+  if (builtKey !== key) {
+    build(plan, championMode);
+    builtKey = key;
+  }
 
   const title = state?.title || DEFAULT_TITLE;
   $('eventName').textContent = title;
-  for (const card of cards.values()) updateCard(card, state);
-  for (const edge of edges) edge.el.classList.toggle('is-hot', advanced(state, edge.child));
+  for (const card of cards.values()) updateCard(card, view);
+  for (const edge of edges) edge.el.classList.toggle('is-hot', advanced(view, edge.child));
 
-  const { rounds } = getStructure(teamCount);
-  const finalNumber = rounds.reduce((sum, r) => sum + r.matches.length, 0);
   if (championMode) {
-    const [a, b] = getMatchTeams(state, rounds.length - 1, 0);
+    const L = lastRound(state);
+    const [a, b] = getMatchTeams(state, L, 0);
     $('championName').textContent = state.teams[champ];
     fitChampionName();
     $('factEvent').textContent = title;
-    $('factFinal').textContent = `Maç ${finalNumber}`;
+    $('factFinal').textContent = `Maç ${matchNumber(state, L, 0)}`;
     const runnerUp = champ === a ? b : a;
     $('factRunnerUp').textContent = `${state.teams[runnerUp]}${isWithdrawn(state, runnerUp) ? ' (çekildi)' : ''}`;
   }
 
   if (!state) setNextInfo(['Takımlar yakında açıklanacak']);
-  else if (championMode) setNextInfo(['Final ', el('strong', '', `Maç ${finalNumber}`), ' tamamlandı']);
+  else if (championMode) setNextInfo(['Final ', el('strong', '', `Maç ${matchNumber(state, lastRound(state), 0)}`), ' tamamlandı']);
+  else if (!isStarted(state)) setNextInfo([el('strong', '', `${state.teams.length} takım`), ' · eşleşmeler yakında']);
+  else if (roundComplete(state, lastRound(state))) setNextInfo(['Sonraki tur ', el('strong', '', 'eşleşmeleri hazırlanıyor')]);
   else {
-    const next = nextReadyMatch(state);
+    const next = nextOpenMatch(state);
     setNextInfo(next ? ['Sıradaki ', el('strong', '', `Maç ${next}`)] : []);
   }
   renderLiveLabel();

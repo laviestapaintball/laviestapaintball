@@ -1,11 +1,10 @@
 // Canlı ekran yerleşimi: saf hesap, DOM yok (tests/layout.test.js ile test edilir).
 //
-// Tablo bir ağaçtır: kök final maçıdır; her maçın iki çocuğu, oyuncularının geldiği
-// önceki tur maçları (veya önceki turdaki BAY kartı) olur. Finalin üst oyuncusunun ağacı
-// sola, alt oyuncusununki sağa çizilir. Her tur bir sütundur. İlk tur kartları (yapraklar)
-// eşit aralıkla dizilir; üst turdaki her kart çocuklarının tam ortasına yerleşir.
-
-import { getStructure } from './bracket.js?v=8';
+// Girdi bracket.js getPlan(): turlar (sütunlar) ve her kartın "parent"ı (kazananının oynayacağı
+// sonraki kart). Bu bağlar bir ağaç oluşturur; kökü finaldir. Finalin üst kolu sola, alt kolu sağa
+// çizilir; her tur bir sütundur. Yapraklar (çocuğu olmayan kartlar) eşit aralıkla dizilir, üstteki
+// kart çocuklarının ortasına yerleşir. Kazananı sonraki tura geçmeyen kartlar (ör. takım çekildi)
+// kendi küçük ağaçlarıyla daha az dolu tarafa eklenir.
 
 export const CANVAS_W = 1920;
 const SIDE_PAD = 56;
@@ -19,52 +18,68 @@ export const GEOMETRY = {
   champion: { height: 660, padTop: 24, head: 52, padBottom: 24 },
 };
 
-// Yoğunluğa (0/1/2) göre kart yükseklikleri (css/style.css ile aynı olmalı).
+// Yoğunluğa (0/1/2) göre kart yükseklikleri (css/style.css ile aynı olmalı). Yoğunluk 3'te
+// satır yüksekliği sığacak kadar küçültülür (--row-h) ve kart = 2 satır + 1px.
 export const CARD_HEIGHT = {
-  normal: { card: [134, 94, 49], final: [154, 110, 111] },
-  champion: { card: [104, 62, 33], final: [120, 74, 95] },
+  normal: { card: [134, 94, 49], final: [154, 110, 111, 111] },
+  champion: { card: [104, 62, 33], final: [120, 74, 95, 95] },
 };
+const MAX_ROW_H = 18;
+const MIN_ROW_H = 4;
 
-export const nodeKey = (kind, round, index) => (kind === 'bye' ? `bye:${round}` : `match:${round}:${index}`);
+// Yoğunluk eşikleri: bir taraftaki yaprak sayısı en fazla bu kadarsa o yoğunluk kullanılır.
+const DENSITY_LIMIT = [4, 8, 16];
 
-export function computeLayout(teamCount, champion = false) {
-  const { rounds } = getStructure(teamCount);
-  const last = rounds.length - 1;
+export function computeLayout(plan, champion = false) {
   const geo = GEOMETRY[champion ? 'champion' : 'normal'];
   const contentTop = geo.padTop + geo.head;
   const contentHeight = geo.height - contentTop - geo.padBottom;
+  const last = plan.rounds.length - 1;
+  const root = plan.rounds[last].cards[0];
 
-  // Bir maçın/BAY kartının çocukları: oyuncularının geldiği önceki tur kartları.
-  const childOf = (r, src) => (src === rounds[r - 1].bye ? { kind: 'bye', r: r - 1, i: 0 } : { kind: 'match', r: r - 1, i: src.m });
-  const childrenOf = (node) => {
-    if (node.r === 0) return [];
-    if (node.kind === 'match') return rounds[node.r].matches[node.i].map((src) => childOf(node.r, src));
-    return [childOf(node.r, rounds[node.r].bye)];
+  const cards = new Map();
+  plan.rounds.forEach((round) => round.cards.forEach((card) => cards.set(card.key, { ...card, kids: [] })));
+  for (const [child, parent] of plan.parent) {
+    if (parent && cards.has(parent) && cards.has(child)) cards.get(parent).kids.push(cards.get(child));
+  }
+  for (const card of cards.values()) card.kids.sort((a, b) => a.round - b.round || a.index - b.index);
+
+  // Taraflar: finalin ilk çocuğu sola, ikincisi sağa. Sahipsiz ağaçlar sonra eklenir.
+  const sides = [
+    { name: 'left', nodes: [], leaves: [] },
+    { name: 'right', nodes: [], leaves: [] },
+  ];
+  const visit = (node, side) => {
+    node.side = side.name;
+    node.kids.forEach((kid) => visit(kid, side));
+    if (node.kids.length === 0) side.leaves.push(node);
+    side.nodes.push(node); // çocuklardan sonra: ortalama hesabı için doğru sıra
   };
-
-  const final = { kind: 'match', r: last, i: 0, final: true, side: 'center' };
-  const sides = [];
-  if (last > 0) {
-    final.kids = childrenOf(final);
-    final.kids.forEach((root, s) => {
-      const nodes = [];
-      const leaves = [];
-      const visit = (node) => {
-        node.side = s === 0 ? 'left' : 'right';
-        node.kids = childrenOf(node);
-        node.kids.forEach(visit);
-        if (node.kids.length === 0) leaves.push(node);
-        nodes.push(node); // çocuklardan sonra: ortalama hesabı için doğru sıra
-      };
-      visit(root);
-      sides.push({ nodes, leaves });
-    });
-  } else {
-    final.kids = [];
+  const top = cards.get(root.key);
+  top.side = 'center';
+  top.kids.slice(0, 2).forEach((kid, s) => visit(kid, sides[s]));
+  const orphans = [...cards.values()]
+    .filter((card) => card !== top && !plan.parent.get(card.key))
+    .sort((a, b) => a.round - b.round || a.index - b.index);
+  for (const orphan of orphans) {
+    if (orphan.side) continue;
+    const side = sides[0].leaves.length <= sides[1].leaves.length ? sides[0] : sides[1];
+    visit(orphan, side);
   }
 
-  const maxLeaves = sides.length ? Math.max(...sides.map((side) => side.leaves.length)) : 1;
-  const density = maxLeaves <= 4 ? 0 : maxLeaves <= 8 ? 1 : 2;
+  const mode = champion ? 'champion' : 'normal';
+  const maxLeaves = Math.max(1, ...sides.map((side) => side.leaves.length));
+  let density = DENSITY_LIMIT.findIndex((limit) => maxLeaves <= limit);
+  let rowHeight = null;
+  let cardHeight;
+  if (density === -1) {
+    density = DENSITY_LIMIT.length;
+    rowHeight = Math.max(MIN_ROW_H, Math.min(MAX_ROW_H, Math.floor((contentHeight / maxLeaves - 1) / 2)));
+    cardHeight = rowHeight * 2 + 1;
+  } else {
+    cardHeight = CARD_HEIGHT[mode].card[density];
+  }
+  const finalHeight = CARD_HEIGHT[mode].final[density];
 
   // Sütunlar: sol turlar → final → sağ turlar (ayna). Aralarda bağlantı boşluğu.
   const sideCount = last;
@@ -86,11 +101,11 @@ export function computeLayout(teamCount, champion = false) {
     columnX.push(x);
     x += w + linkW;
   });
-  const columnOf = (node) => (node.side === 'left' ? node.r : node.side === 'right' ? 2 * sideCount - node.r : sideCount);
+  const columnOf = (node) => (node.side === 'left' ? node.round : node.side === 'right' ? 2 * sideCount - node.round : sideCount);
 
   // Dikey konumlar: yapraklar eşit aralıklı, üst kartlar çocuklarının ortasında.
   for (const side of sides) {
-    const slot = contentHeight / side.leaves.length;
+    const slot = contentHeight / Math.max(1, side.leaves.length);
     side.leaves.forEach((leaf, k) => {
       leaf.y = contentTop + (k + 0.5) * slot;
     });
@@ -98,17 +113,21 @@ export function computeLayout(teamCount, champion = false) {
       if (node.kids.length) node.y = node.kids.reduce((sum, kid) => sum + kid.y, 0) / node.kids.length;
     }
   }
-  final.y = final.kids.length ? (final.kids[0].y + final.kids[1].y) / 2 : contentTop + contentHeight / 2;
+  const finalKids = top.kids.slice(0, 2);
+  top.y = finalKids.length ? finalKids.reduce((sum, kid) => sum + kid.y, 0) / finalKids.length : contentTop + contentHeight / 2;
+  // Final kartı (daha büyük) içerik alanından taşmasın.
+  top.y = Math.min(Math.max(top.y, contentTop + finalHeight / 2), contentTop + contentHeight - finalHeight / 2);
 
-  const all = [...sides.flatMap((side) => side.nodes), final];
+  const all = [...sides.flatMap((side) => side.nodes), top];
   const nodes = all.map((node) => {
     const column = columnOf(node);
     return {
-      key: nodeKey(node.kind, node.r, node.i),
+      key: node.key,
       kind: node.kind,
-      round: node.r,
-      index: node.i,
-      final: Boolean(node.final),
+      round: node.round,
+      index: node.index,
+      number: node.number,
+      final: node === top,
       side: node.side,
       column,
       x: columnX[column],
@@ -119,10 +138,11 @@ export function computeLayout(teamCount, champion = false) {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
 
   const edges = [];
-  for (const parent of all) {
-    const p = byKey.get(nodeKey(parent.kind, parent.r, parent.i));
-    for (const kid of parent.kids) {
-      const c = byKey.get(nodeKey(kid.kind, kid.r, kid.i));
+  for (const node of all) {
+    const p = byKey.get(node.key);
+    const kids = node === top ? finalKids : node.kids;
+    for (const kid of kids) {
+      const c = byKey.get(kid.key);
       const fromLeft = c.side === 'left';
       const x1 = fromLeft ? c.x + c.w : c.x;
       const x2 = fromLeft ? p.x : p.x + p.w;
@@ -143,5 +163,9 @@ export function computeLayout(teamCount, champion = false) {
     round: c < sideCount ? c : c > sideCount ? 2 * sideCount - c : last,
   }));
 
-  return { density, contentTop, contentHeight, headTop: geo.padTop, headHeight: geo.head, height: geo.height, columns, nodes, edges };
+  return {
+    density, rowHeight, cardHeight, finalHeight,
+    contentTop, contentHeight, headTop: geo.padTop, headHeight: geo.head, height: geo.height,
+    columns, nodes, edges,
+  };
 }
