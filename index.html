@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Laviesta Paintball — Canlı Turnuva Ağacı</title>
+  <meta name="description" content="Laviesta Paintball turnuvası canlı eleme tablosu">
+  <meta name="theme-color" content="#121110">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="live-body">
+<div class="lv-stage" id="stage">
+  <div class="lv-sizer" id="sizer">
+    <div class="lv-screen" id="screen">
+
+      <header class="lv-header">
+        <div class="lv-brand">
+          <img class="lv-logo" src="assets/logo.png" alt="Laviesta Paintball logosu">
+          <p class="lv-wordmark">Laviesta Paintball</p>
+          <span class="lv-divider" aria-hidden="true"></span>
+          <p class="lv-event" id="eventName">Turnuva Tablosu</p>
+        </div>
+        <div class="lv-status">
+          <p class="lv-next" id="nextInfo"></p>
+          <p class="lv-live is-muted" role="status" id="liveLabel">BAĞLANIYOR</p>
+        </div>
+      </header>
+
+      <main class="lv-bracket" id="bracket" aria-label="Turnuva ağacı"></main>
+
+      <section class="champion" id="championBand" aria-label="Şampiyon">
+        <svg class="champion__crown" viewBox="0 0 160 124" role="img" aria-label="Taç" focusable="false">
+          <path fill="currentColor" fill-rule="evenodd" d="M8 86 L20 34 L56 74 L80 8 L104 74 L140 34 L152 86 Z M70 40 H90 L80 58 Z"/>
+          <path fill="currentColor" d="M4 92 H156 L146 118 H14 Z"/>
+        </svg>
+        <div class="champion__body">
+          <p class="champion__kicker">Şampiyon</p>
+          <h2 class="champion__name" id="championName"></h2>
+        </div>
+        <dl class="champion__facts">
+          <div>
+            <dt>Etkinlik</dt>
+            <dd id="factEvent"></dd>
+          </div>
+          <div>
+            <dt>Final</dt>
+            <dd>Maç 15</dd>
+          </div>
+          <div>
+            <dt>Rakip</dt>
+            <dd id="factRunnerUp"></dd>
+          </div>
+        </dl>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<script type="module" src="js/live.js"></script>
+</body>
+</html>

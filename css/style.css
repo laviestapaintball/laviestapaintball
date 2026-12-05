@@ -1,0 +1,1279 @@
+/* ==========================================================
+   Laviesta Paintball — shared tokens and components
+   Used by: live.html, champion.html, admin.html
+   Shape language: sharp chamfers and diagonal cuts (from the logo).
+   Accent: one solid gold, used for rules, the logo and key highlights.
+   ========================================================== */
+
+/* ---------- 1. Tokens ---------- */
+:root {
+  /* Neutrals */
+  --color-ink: oklch(0.13 0.004 80);        /* page */
+  --color-header: oklch(0.19 0.005 80);     /* header, champion band */
+  --color-panel: oklch(0.18 0.005 80);      /* match card */
+  --color-row: oklch(0.25 0.006 80);        /* undecided team row */
+  --color-row-hover: oklch(0.31 0.007 80);  /* +0.06 L on row */
+  --color-rule: oklch(0.38 0.008 80);       /* connectors, dividers, outlines */
+  --color-fg: oklch(0.96 0.008 90);
+  --color-muted: oklch(0.74 0.01 90);
+
+  /* Accent (solid only) */
+  --color-gold: oklch(0.78 0.12 82);
+  --color-gold-hover: oklch(0.85 0.11 82);
+  --color-gold-ink: oklch(0.16 0.01 80);
+
+  /* Result colors — hard requirement */
+  --color-win: oklch(0.50 0.13 152);        /* winner row, white text ≈ 6:1 */
+  --color-lose: oklch(0.49 0.18 27);        /* eliminated row, white text ≈ 6:1 */
+  --color-lose-text: oklch(0.76 0.15 27);   /* red text on ink (danger labels) */
+  --color-on-result: oklch(0.99 0 0);
+
+  /* Type */
+  --font-display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+  --font-text: "Barlow", "Helvetica Neue", Arial, sans-serif;
+
+  /* Shape */
+  --cut: 14px;
+  --cut-sm: 10px;
+  --chamfer: polygon(
+    0 0,
+    calc(100% - var(--cut)) 0,
+    100% var(--cut),
+    100% 100%,
+    var(--cut) 100%,
+    0 calc(100% - var(--cut))
+  );
+
+  /* Motion — only result fills and the champion reveal */
+  --motion-fill: 220ms;
+  --motion-reveal: 240ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* ---------- 2. Base ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ink);
+  color: var(--color-fg);
+  font-family: var(--font-text);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, p, ul, ol, dl, dd, figure, fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+ul, ol { list-style: none; }
+img, svg { display: block; }
+button, input { font: inherit; color: inherit; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-gold);
+  outline-offset: 3px;
+}
+
+/* ---------- 3. Team rows (shared by live + champion + admin cards) ---------- */
+.team {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 24px;
+  align-items: center;
+  height: 52px;
+  padding: 0 14px 0 12px;
+  background: var(--color-row);
+  color: var(--color-fg);
+}
+
+/* The result fill is a pseudo-element so it can wipe in (see keyframes). */
+.team::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.team--won::before,
+.team--lost::before {
+  transform: scaleX(1);
+  animation: lv-fill var(--motion-fill) var(--ease-out) both;
+}
+
+.team--won::before { background: var(--color-win); }
+.team--lost::before { background: var(--color-lose); }
+
+.team--won,
+.team--lost {
+  color: var(--color-on-result);
+}
+
+.team--empty {
+  color: var(--color-muted);
+}
+
+.team__seed {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+}
+
+.team--won .team__seed,
+.team--lost .team__seed {
+  color: var(--color-on-result);
+}
+
+.team__name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 28px;
+  line-height: 1;
+  letter-spacing: -0.005em;
+}
+
+.team--empty .team__name {
+  color: var(--color-muted);
+}
+
+/* Non-color result cue: check for winner, cross for eliminated. */
+.team__mark {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  justify-self: end;
+}
+
+.team--won .team__mark::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 1px;
+  width: 9px;
+  height: 16px;
+  border-right: 3px solid currentColor;
+  border-bottom: 3px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.team--lost .team__mark::before,
+.team--lost .team__mark::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: -1px;
+  width: 3px;
+  height: 20px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
+.team--lost .team__mark::after {
+  transform: rotate(-45deg);
+}
+
+/* ---------- 4. Match card (live + champion) ---------- */
+.match {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-panel);
+  clip-path: var(--chamfer);
+}
+
+.match__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.match__status {
+  font-weight: 700;
+}
+
+.match__teams {
+  display: grid;
+  gap: 2px;
+}
+
+/* Ready to play: both teams known, no result. Gold top rule + gold status. */
+.match--ready::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: var(--color-gold);
+}
+
+.match--ready .match__status {
+  color: var(--color-gold);
+}
+
+.match--waiting .match__status {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+/* ---------- 5. Live bracket (1920×1080 TV; scrolls on phones) ---------- */
+.lv-screen {
+  width: 1920px;
+  height: 1080px;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-ink);
+  overflow: hidden;
+}
+
+.lv-header {
+  flex: none;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 0 56px;
+  background: var(--color-header);
+  border-bottom: 3px solid var(--color-gold);
+}
+
+.lv-brand {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.lv-logo {
+  height: 76px;
+  width: auto;
+}
+
+.lv-wordmark {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 46px;
+  line-height: 1;
+  letter-spacing: -0.015em;
+}
+
+.lv-divider {
+  width: 2px;
+  height: 44px;
+  background: var(--color-rule);
+  transform: skewX(-14deg);
+}
+
+.lv-event {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 30px;
+  line-height: 1;
+  color: var(--color-muted);
+}
+
+.lv-status {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+
+.lv-next {
+  font-size: 20px;
+  color: var(--color-muted);
+}
+
+.lv-next strong {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 24px;
+  color: var(--color-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-live {
+  padding: 8px 26px 8px 30px;
+  background: var(--color-gold);
+  color: var(--color-gold-ink);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 26px;
+  line-height: 1.1;
+  letter-spacing: 0.08em;
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+}
+
+/* Grid: 7 card columns + 6 connector columns, mirrored around the Final.
+   Columns: 1 L-R1 · 2 link · 3 L-R2 · 4 link · 5 L-R3 · 6 link · 7 Final
+            · 8 link · 9 R-R3 · 10 link · 11 R-R2 · 12 link · 13 R-R1 */
+.lv-bracket {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns:
+    208px 52px 208px 52px 208px 52px 248px 52px 208px 52px 208px 52px 208px;
+  grid-template-rows: 64px 1fr;
+  padding: 28px 56px 36px;
+}
+
+.col-1  { grid-column: 1; }
+.col-2  { grid-column: 2; }
+.col-3  { grid-column: 3; }
+.col-4  { grid-column: 4; }
+.col-5  { grid-column: 5; }
+.col-6  { grid-column: 6; }
+.col-7  { grid-column: 7; }
+.col-8  { grid-column: 8; }
+.col-9  { grid-column: 9; }
+.col-10 { grid-column: 10; }
+.col-11 { grid-column: 11; }
+.col-12 { grid-column: 12; }
+.col-13 { grid-column: 13; }
+
+.round {
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.round__head {
+  flex: none;
+  height: 64px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.round__title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 30px;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+.round__count {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Matches are centred in equal slots: centres sit at (2k+1)/2N of the column,
+   which is exactly where the connector SVG draws its stubs. */
+.round__matches {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+}
+
+.round--final .team {
+  height: 60px;
+}
+
+.round--final .team__name {
+  font-size: 32px;
+}
+
+.round--final .match__meta {
+  height: 32px;
+}
+
+/* Connector columns: SVG in percent units, stroke kept at 2px. */
+.link {
+  grid-row: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.link path {
+  fill: none;
+  stroke: var(--color-rule);
+  stroke-width: 2;
+  stroke-linecap: square;
+  vector-effect: non-scaling-stroke;
+}
+
+.link path.is-hot {
+  stroke: var(--color-gold);
+}
+
+/* ---------- 6. Champion band ---------- */
+.champion {
+  position: relative;
+  flex: none;
+  height: 300px;
+  display: flex;
+  align-items: center;
+  gap: 56px;
+  padding: 0 72px 0 56px;
+  background: var(--color-header);
+  clip-path: polygon(56px 0, 100% 0, 100% 100%, 0 100%, 0 56px);
+}
+
+.champion::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 4px;
+  background: var(--color-gold);
+  transform-origin: left center;
+  animation: lv-wipe var(--motion-reveal) var(--ease-out) both;
+}
+
+.champion__crown {
+  flex: none;
+  width: 180px;
+  height: auto;
+  color: var(--color-gold);
+  animation: lv-slide-in 260ms var(--ease-out) 80ms both;
+}
+
+.champion__kicker {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 28px;
+  line-height: 1;
+  color: var(--color-gold);
+}
+
+.champion__name {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 156px;
+  line-height: 0.92;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  animation: lv-slide-in 260ms var(--ease-out) 120ms both;
+}
+
+.champion__facts {
+  margin-left: auto;
+  display: grid;
+  gap: 16px;
+}
+
+.champion__facts dt {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.champion__facts dd {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 30px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Champion screen: same bracket, compacted above the band. */
+.screen--champion .lv-bracket {
+  flex: none;
+  height: 660px;
+  padding-top: 24px;
+  padding-bottom: 24px;
+  grid-template-rows: 52px 1fr;
+}
+
+.screen--champion .team {
+  height: 40px;
+}
+
+.screen--champion .team__name {
+  font-size: 22px;
+}
+
+.screen--champion .team__seed {
+  font-size: 15px;
+}
+
+.screen--champion .match__meta {
+  height: 22px;
+  font-size: 12px;
+}
+
+.screen--champion .round--final .team {
+  height: 48px;
+}
+
+.screen--champion .round--final .team__name {
+  font-size: 26px;
+}
+
+.screen--champion .round__head {
+  height: 52px;
+}
+
+.screen--champion .round__title {
+  font-size: 26px;
+}
+
+.screen--champion .round__matches {
+  padding-top: 0;
+}
+
+/* ---------- 7. Admin (mobile-first, 390px up) ---------- */
+.adm-body {
+  min-height: 100vh;
+}
+
+.adm {
+  max-width: 880px;
+  min-height: 100vh;
+  margin: 0 auto;
+  background: var(--color-ink);
+}
+
+/* View switch: login vs app. Trivial toggle, driven by body[data-view]. */
+.adm-body[data-view="login"] .adm-app { display: none; }
+.adm-body[data-view="app"] .adm-login { display: none; }
+
+.adm-login {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+}
+
+.adm-login__card {
+  width: 100%;
+  max-width: 400px;
+  display: grid;
+  gap: 20px;
+}
+
+.adm-login__logo {
+  height: 84px;
+  width: auto;
+}
+
+.adm-login__title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: -0.015em;
+}
+
+.adm-muted {
+  color: var(--color-muted);
+  font-size: 15px;
+}
+
+.adm-form {
+  display: grid;
+  gap: 16px;
+}
+
+.adm-field {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.adm-input {
+  position: relative;
+  display: block;
+}
+
+.adm-input > svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  transform: translateY(-50%);
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
+.adm-input input {
+  width: 100%;
+  height: 52px;
+  padding: 0 14px 0 44px;
+  background: var(--color-row);
+  border: 0;
+  color: var(--color-fg);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.adm-input input::placeholder {
+  color: var(--color-muted);
+}
+
+.adm-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 64px;
+  padding: 0 16px;
+  background: var(--color-header);
+  border-bottom: 2px solid var(--color-gold);
+}
+
+.adm-top__logo {
+  height: 36px;
+  width: auto;
+}
+
+.adm-top__title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.adm-top__spacer {
+  margin-left: auto;
+}
+
+.adm-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 0 8px;
+  background: var(--color-ink);
+  border-bottom: 1px solid var(--color-rule);
+  scrollbar-width: none;
+}
+
+.adm-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.adm-tab {
+  flex: none;
+  min-height: 52px;
+  padding: 0 14px;
+  background: transparent;
+  border: 0;
+  color: var(--color-muted);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.adm-tab:hover {
+  color: var(--color-fg);
+}
+
+.adm-tab[aria-selected="true"] {
+  color: var(--color-fg);
+  box-shadow: inset 0 -3px 0 var(--color-gold);
+}
+
+.adm-panel {
+  padding: 20px 16px 8px;
+}
+
+.adm-section-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 28px;
+  line-height: 1;
+}
+
+.adm-section-title span {
+  font-family: var(--font-text);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-matches {
+  display: grid;
+  gap: 12px;
+}
+
+.adm-match {
+  background: var(--color-panel);
+  clip-path: var(--chamfer);
+  padding: 0 0 4px;
+}
+
+.adm-match__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.adm-match__head h3 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-fg);
+}
+
+.adm-match__status {
+  font-weight: 700;
+}
+
+.adm-match--ready .adm-match__status {
+  color: var(--color-gold);
+}
+
+.adm-match__teams {
+  display: grid;
+  gap: 4px;
+  padding: 0 4px;
+}
+
+/* Tap targets: 64px tall, full width. */
+.adm-team {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: 0 14px;
+  background: var(--color-row);
+  border: 0;
+  color: var(--color-fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.adm-team:not(.adm-team--won):not(.adm-team--lost):hover {
+  background: var(--color-row-hover);
+}
+
+.adm-team__seed {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-team__name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.adm-team__result {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--color-on-result);
+}
+
+.adm-team--empty {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.adm-team--won {
+  background: var(--color-win);
+  color: var(--color-on-result);
+}
+
+.adm-team--lost {
+  background: var(--color-lose);
+  color: var(--color-on-result);
+}
+
+.adm-team--won .adm-team__seed,
+.adm-team--lost .adm-team__seed {
+  color: var(--color-on-result);
+}
+
+.adm-match__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px 0;
+}
+
+.adm-match[data-state="open"] .adm-match__foot {
+  display: none;
+}
+
+.adm-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  background: transparent;
+  border: 0;
+  color: var(--color-fg);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.adm-undo:hover {
+  background: var(--color-row);
+}
+
+.adm-undo svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Buttons — square corners with inset rings, so focus rings are never clipped. */
+.adm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 20px;
+  border: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.adm-btn--block {
+  width: 100%;
+}
+
+.adm-btn--small {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 18px;
+}
+
+.adm-btn--primary {
+  background: var(--color-gold);
+  color: var(--color-gold-ink);
+}
+
+.adm-btn--primary:hover {
+  background: var(--color-gold-hover);
+}
+
+.adm-btn--ghost {
+  background: transparent;
+  color: var(--color-fg);
+  box-shadow: inset 0 0 0 2px var(--color-rule);
+}
+
+.adm-btn--ghost:hover {
+  background: var(--color-row);
+}
+
+.adm-btn--danger {
+  background: transparent;
+  color: var(--color-lose-text);
+  box-shadow: inset 0 0 0 2px var(--color-lose);
+}
+
+.adm-btn--danger:hover {
+  background: oklch(0.22 0.04 27);
+}
+
+.adm-setup,
+.adm-danger {
+  padding: 28px 16px 8px;
+  border-top: 1px solid var(--color-rule);
+  margin-top: 20px;
+}
+
+.adm-setup h2,
+.adm-danger h2 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 1;
+  margin-bottom: 14px;
+}
+
+.adm-event {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.adm-event input {
+  height: 52px;
+  padding: 0 14px;
+  background: var(--color-row);
+  border: 0;
+  color: var(--color-fg);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.adm-pairs {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.adm-pair {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: var(--color-panel);
+  border: 0;
+}
+
+.adm-pair legend {
+  padding: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--color-muted);
+}
+
+.adm-pair__fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.adm-pair input {
+  min-width: 0;
+  height: 48px;
+  padding: 0 12px;
+  background: var(--color-row);
+  border: 0;
+  color: var(--color-fg);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.adm-pair input::placeholder {
+  color: var(--color-muted);
+}
+
+.adm-actions {
+  display: grid;
+  gap: 12px;
+}
+
+.adm-danger p {
+  margin-bottom: 16px;
+  color: var(--color-muted);
+  font-size: 15px;
+}
+
+.adm-danger__actions {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 32px;
+}
+
+/* ---------- 8. Desktop widening for admin ---------- */
+@media (min-width: 640px) {
+  .adm-matches {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .adm-pairs {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .adm-actions,
+  .adm-danger__actions {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ---------- 9. Motion ---------- */
+@keyframes lv-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes lv-wipe {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes lv-slide-in {
+  from { transform: translateX(-32px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* ==========================================================
+   10. App additions — live data, screen fitting, states
+   (not part of the original design file)
+   ========================================================== */
+.live-body {
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* The design is drawn on a fixed 1920×1080 canvas and scaled to the screen.
+   Phones in portrait scale to height and scroll sideways. */
+.lv-stage {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.lv-stage.is-scroll {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.lv-sizer {
+  position: relative;
+  flex: none;
+}
+
+.lv-sizer > .lv-screen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+/* Status label variants (live label is gold only while connected). */
+.lv-live.is-muted {
+  background: var(--color-row);
+  color: var(--color-muted);
+}
+
+.lv-live.is-error {
+  background: var(--color-lose);
+  color: var(--color-on-result);
+}
+
+/* Champion band is hidden until the final is decided. */
+.lv-screen:not(.screen--champion) .champion {
+  display: none;
+}
+
+.champion__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 1080px;
+}
+
+.champion__body {
+  min-width: 0;
+}
+
+.champion__facts dd {
+  max-width: 360px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Admin: states used by the live app */
+.adm-body[data-view="loading"] .adm-app,
+.adm-body[data-view="loading"] .adm-login {
+  display: none;
+}
+
+.adm-btn--small {
+  min-height: 40px;
+  padding: 0 14px;
+  font-size: 17px;
+  text-decoration: none;
+}
+
+.adm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.adm-team:disabled {
+  cursor: default;
+}
+
+.adm-match__status--muted {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.adm-hint {
+  min-height: 1.5em;
+  margin: -4px 0 16px;
+  color: var(--color-muted);
+  font-size: 15px;
+}
+
+.adm-actions + .adm-hint {
+  margin: 12px 0 0;
+}
+
+.adm-login__error {
+  min-height: 1.5em;
+  color: var(--color-lose-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.adm-banner {
+  margin: 16px 16px 0;
+  padding: 12px 14px;
+  background: var(--color-panel);
+  box-shadow: inset 3px 0 0 var(--color-gold);
+  font-size: 15px;
+}
+
+.adm-banner--inline {
+  margin: 0 0 14px;
+}
+
+.adm-login .adm-banner {
+  margin: 0;
+}
+
+.adm-banner--error {
+  box-shadow: inset 3px 0 0 var(--color-lose);
+}
+
+.adm-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  z-index: 10;
+  max-width: calc(100vw - 32px);
+  padding: 14px 18px;
+  background: var(--color-header);
+  box-shadow: inset 0 3px 0 var(--color-gold);
+  font-weight: 600;
+  transform: translate(-50%, calc(100% + 40px));
+  transition: transform var(--motion-reveal) var(--ease-out);
+}
+
+.adm-toast.is-shown {
+  transform: translate(-50%, 0);
+}
+
+.adm-toast--error {
+  box-shadow: inset 0 3px 0 var(--color-lose);
+}
+
+.adm-top__title,
+.adm-btn--small {
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .adm-top__title {
+    display: none;
+  }
+}
+
+/* Live bracket fit tweaks: wider cards, round count above the title,
+   long team names step down in size instead of being cut off. */
+.lv-bracket {
+  grid-template-columns:
+    224px 36px 224px 36px 224px 36px 248px 36px 224px 36px 224px 36px 224px;
+}
+
+.round__head {
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 2px;
+}
+
+.round__title {
+  white-space: nowrap;
+}
+
+.round__count {
+  line-height: 1.2;
+}
+
+.team__name--long { font-size: 23px; }
+.team__name--xlong { font-size: 19px; }
+.round--final .team__name--long { font-size: 27px; }
+.round--final .team__name--xlong { font-size: 22px; }
+.screen--champion .team__name--long { font-size: 18px; }
+.screen--champion .team__name--xlong { font-size: 16px; }
+.screen--champion .round--final .team__name--long { font-size: 22px; }
+.screen--champion .round--final .team__name--xlong { font-size: 19px; }

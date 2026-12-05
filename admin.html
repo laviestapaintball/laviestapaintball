@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Laviesta Paintball — Yönetim Paneli</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#121110">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="adm-body" data-view="loading">
+
+<div class="adm">
+
+  <!-- ============ GİRİŞ ============ -->
+  <section class="adm-login" aria-labelledby="login-title">
+    <div class="adm-login__card">
+      <img class="adm-login__logo" src="assets/logo.png" alt="Laviesta Paintball logosu">
+      <h1 id="login-title" class="adm-login__title">Yönetim Paneli</h1>
+      <p class="adm-muted">Turnuva sonuçlarını girmek için oturum açın.</p>
+      <p class="adm-banner adm-banner--error" id="loginBanner" hidden></p>
+      <form class="adm-form" id="loginForm">
+        <label class="adm-field">
+          <span>Kullanıcı adı</span>
+          <span class="adm-input">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>
+            <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          </span>
+        </label>
+        <label class="adm-field">
+          <span>Şifre</span>
+          <span class="adm-input">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <input id="password" type="password" name="password" autocomplete="current-password" required>
+          </span>
+        </label>
+        <p class="adm-login__error" id="loginError" role="alert"></p>
+        <button class="adm-btn adm-btn--primary adm-btn--block" type="submit" id="loginBtn">Giriş Yap</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ PANEL ============ -->
+  <div class="adm-app">
+
+    <header class="adm-top">
+      <img class="adm-top__logo" src="assets/logo.png" alt="">
+      <p class="adm-top__title">Yönetim Paneli</p>
+      <a class="adm-btn adm-btn--ghost adm-btn--small adm-top__spacer" href="index.html" target="_blank" rel="noopener">Canlı ekran</a>
+      <button class="adm-btn adm-btn--ghost adm-btn--small" id="logoutBtn" type="button">Çıkış</button>
+    </header>
+
+    <p class="adm-banner" id="modeBanner" hidden></p>
+
+    <div id="bracketArea">
+      <nav class="adm-tabs" role="tablist" aria-label="Tur seçimi" id="tabs"></nav>
+      <main id="panels"></main>
+    </div>
+
+    <!-- Takım kurulumu -->
+    <section class="adm-setup" aria-labelledby="setup-title">
+      <h2 id="setup-title">Takım kurulumu</h2>
+      <p class="adm-hint" id="setupLead">16 takımın adını yaz. Boş kalan yerler “Takım N” olarak görünür. Aynı kutudaki iki takım ilk turda karşılaşır.</p>
+      <label class="adm-event" for="eventName">
+        Etkinlik adı
+        <input id="eventName" type="text" maxlength="60" placeholder="Turnuva Tablosu">
+      </label>
+      <div class="adm-pairs" id="pairs"></div>
+      <div class="adm-actions">
+        <button class="adm-btn adm-btn--ghost adm-btn--block" type="button" id="shuffleBtn">Kura Çek</button>
+        <button class="adm-btn adm-btn--primary adm-btn--block" type="button" id="saveTeamsBtn">Turnuvayı Başlat</button>
+      </div>
+      <p class="adm-hint" id="teamsHint"></p>
+    </section>
+
+    <!-- Sıfırlama -->
+    <section class="adm-danger" aria-labelledby="reset-title">
+      <h2 id="reset-title">Sıfırlama</h2>
+      <p>Sonuçlar silinir, takımlar kalır. Tamamen silme geri alınamaz.</p>
+      <div class="adm-danger__actions">
+        <button class="adm-btn adm-btn--ghost adm-btn--block" type="button" id="resetResultsBtn">Sonuçları Sıfırla</button>
+        <button class="adm-btn adm-btn--danger adm-btn--block" type="button" id="deleteBtn">Turnuvayı Tamamen Sil</button>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<div class="adm-toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="js/admin.js"></script>
+</body>
+</html>
