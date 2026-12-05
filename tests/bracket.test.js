@@ -1,113 +1,122 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MIN_TEAMS, MAX_TEAMS, bracketSize, getRounds, getSlots, matchId, matchNumber,
-  createTournament, normalize, getMatchTeams, isBye, getWinner, getWinnerSide,
+  MIN_TEAMS, MAX_TEAMS, FORMAT, getStructure, getRounds, matchId, matchNumber,
+  createTournament, normalize, getMatchTeams, getByeTeam, getWinner, getWinnerSide,
   setWinner, clearResult, countDependents, getChampion, hasResults, shuffle,
   updateTeams, resetResults,
 } from '../js/bracket.js';
 
 const teamNames = (n) => Array.from({ length: n }, (_, i) => `T${i + 1}`);
 
-/** Plays every playable match; the team on side 0 always wins. */
-function playAll(state) {
+/** Plays every match in order; `pick(r, i)` chooses the winning side (default: side 0). */
+function playAll(state, pick = () => 0) {
   getRounds(state).forEach((round, r) => {
-    for (let i = 0; i < round.matches; i++) {
-      if (!isBye(state, r, i)) state = setWinner(state, r, i, 0);
-    }
+    for (let i = 0; i < round.matches; i++) state = setWinner(state, r, i, pick(r, i));
   });
   return state;
 }
 
-test('limits and bracket sizes', () => {
+// Deterministic pseudo-random generator for repeatable "random" results.
+function rng(seed) {
+  let s = seed;
+  return () => ((s = (s * 16807) % 2147483647) / 2147483647);
+}
+
+test('limits', () => {
   assert.equal(MIN_TEAMS, 2);
   assert.equal(MAX_TEAMS, 64);
-  assert.deepEqual([2, 3, 4, 5, 8, 9, 16, 17, 20, 32, 33, 64].map(bracketSize), [2, 4, 4, 8, 8, 16, 16, 32, 32, 32, 64, 64]);
+  assert.equal(FORMAT, 2);
 });
 
-test('16 teams keep the original rounds and pairings', () => {
+test('11 teams: one bye only in rounds with an odd number of teams', () => {
+  const s = createTournament(teamNames(11));
+  const rounds = getRounds(s);
+  assert.deepEqual(rounds.map((r) => r.entrants), [11, 6, 3, 2]);
+  assert.deepEqual(rounds.map((r) => r.matches), [5, 3, 1, 1]);
+  assert.deepEqual(rounds.map((r) => r.hasBye), [true, false, true, false]);
+  assert.deepEqual(rounds.map((r) => r.name), ['Başlangıç', 'Çeyrek Final', 'Yarı Final', 'Final']);
+  // The last team in the list gets the first-round bye and plays the first match of the next round.
+  assert.equal(getByeTeam(s, 0), 10);
+  assert.deepEqual(getMatchTeams(s, 0, 4), [8, 9]);
+  assert.deepEqual(getMatchTeams(s, 1, 0), [10, null]);
+  const t = setWinner(s, 0, 0, 1);
+  assert.deepEqual(getMatchTeams(t, 1, 0), [10, 1]);
+});
+
+test('for every team count: one bye at most per round, n-1 matches, nobody gets two byes', () => {
+  for (let n = MIN_TEAMS; n <= MAX_TEAMS; n++) {
+    const structure = getStructure(n);
+    const rounds = structure.rounds;
+    assert.equal(rounds.reduce((sum, r) => sum + r.matches.length, 0), n - 1, `n=${n} matches`);
+    rounds.forEach((r) => assert.equal(r.bye !== null, r.entrants % 2 === 1, `n=${n} bye`));
+    assert.equal(rounds.at(-1).entrants, 2, `n=${n} final`);
+
+    // Play with pseudo-random winners and count byes per team.
+    const random = rng(n * 7919);
+    let s = createTournament(teamNames(n));
+    const byes = new Map();
+    getRounds(s).forEach((round, r) => {
+      const byeTeam = getByeTeam(s, r);
+      if (round.hasBye) {
+        assert.notEqual(byeTeam, null, `n=${n} r=${r} bye team known`);
+        byes.set(byeTeam, (byes.get(byeTeam) ?? 0) + 1);
+      }
+      for (let i = 0; i < round.matches; i++) s = setWinner(s, r, i, random() < 0.5 ? 0 : 1);
+    });
+    for (const [team, count] of byes) assert.equal(count, 1, `n=${n} team ${team} got ${count} byes`);
+    assert.notEqual(getChampion(s), null, `n=${n} champion`);
+  }
+});
+
+test('powers of two keep the original pairings and names', () => {
   const s = createTournament(teamNames(16));
   assert.deepEqual(getRounds(s).map((r) => r.name), ['Başlangıç', 'Çeyrek Final', 'Yarı Final', 'Final']);
   assert.deepEqual(getRounds(s).map((r) => r.matches), [8, 4, 2, 1]);
-  assert.deepEqual(getMatchTeams(s, 0, 0), [0, 1]);
   assert.deepEqual(getMatchTeams(s, 0, 7), [14, 15]);
-  assert.equal(isBye(s, 0, 3), false);
+  const t = setWinner(setWinner(s, 0, 0, 1), 0, 1, 0);
+  assert.deepEqual(getMatchTeams(t, 1, 0), [1, 2]);
+  assert.equal(getByeTeam(s, 0), null);
 });
 
-test('round names follow the team count', () => {
+test('round names follow the number of teams left', () => {
   const names = (n) => getRounds(createTournament(teamNames(n))).map((r) => r.name);
   assert.deepEqual(names(2), ['Final']);
-  assert.deepEqual(names(4), ['Yarı Final', 'Final']);
-  assert.deepEqual(names(8), ['Çeyrek Final', 'Yarı Final', 'Final']);
+  assert.deepEqual(names(3), ['Yarı Final', 'Final']);
+  assert.deepEqual(names(5), ['Çeyrek Final', 'Yarı Final', 'Final']);
   assert.deepEqual(names(20), ['Başlangıç', 'Son 16', 'Çeyrek Final', 'Yarı Final', 'Final']);
   assert.deepEqual(names(64), ['Başlangıç', 'Son 32', 'Son 16', 'Çeyrek Final', 'Yarı Final', 'Final']);
 });
 
-test('byes: every team is placed once, no match has two byes, byes spread over both halves', () => {
-  for (let n = MIN_TEAMS; n <= MAX_TEAMS; n++) {
-    const slots = getSlots(n);
-    const size = bracketSize(n);
-    assert.equal(slots.length, size);
-    assert.deepEqual(slots.filter((t) => t !== null).sort((a, b) => a - b), [...Array(n).keys()]);
-    for (let m = 0; m < size / 2; m++) assert.ok(slots[2 * m] !== null || slots[2 * m + 1] !== null, `n=${n} m=${m}`);
-    const byes = size - n;
-    const leftByes = slots.slice(0, size / 2).filter((t) => t === null).length;
-    assert.ok(Math.abs(leftByes - (byes - leftByes)) <= 1, `n=${n} unbalanced byes`);
-  }
-});
-
-test('20 teams: 32 bracket, 12 bye matches that advance automatically', () => {
-  const s = createTournament(teamNames(20));
-  const first = getRounds(s)[0].matches;
-  let byeCount = 0;
-  for (let i = 0; i < first; i++) {
-    if (isBye(s, 0, i)) {
-      byeCount++;
-      const [a, b] = getMatchTeams(s, 0, i);
-      assert.equal(b, null);
-      assert.equal(getWinner(s, 0, i), a);
-      assert.equal(getWinnerSide(s, 0, i), 0);
-    }
-  }
-  assert.equal(byeCount, 12);
-  assert.throws(() => setWinner(s, 0, 0, 0), /BAY/);
-  // Two bye matches feed the same second-round match → it is ready to play
-  const [a, b] = getMatchTeams(s, 1, 0);
-  assert.ok(a !== null && b !== null);
-});
-
-test('a full tournament can be played for every team count', () => {
-  for (const n of [2, 3, 5, 9, 16, 20, 33, 64]) {
-    const s = playAll(createTournament(teamNames(n)));
-    assert.equal(getChampion(s), 0, `n=${n}`);
-  }
-});
-
 test('match numbers run across rounds', () => {
-  const s = createTournament(teamNames(16));
+  const s = createTournament(teamNames(11));
   assert.equal(matchNumber(s, 0, 0), 1);
-  assert.equal(matchNumber(s, 1, 0), 9);
-  assert.equal(matchNumber(s, 2, 1), 14);
-  assert.equal(matchNumber(s, 3, 0), 15);
+  assert.equal(matchNumber(s, 1, 0), 6);
+  assert.equal(matchNumber(s, 2, 0), 9);
+  assert.equal(matchNumber(s, 3, 0), 10);
   assert.equal(matchId(2, 1), '2-1');
 });
 
-test('createTournament fills empty names and clamps the count', () => {
-  const s = createTournament(['A', '  ', '', 'D']);
-  assert.deepEqual(s.teams, ['A', 'Takım 2', 'Takım 3', 'D']);
-  assert.equal(s.title, 'Turnuva Tablosu');
-  assert.equal(createTournament(['Tek']).teams.length, 2);
-  assert.equal(createTournament(teamNames(80)).teams.length, 64);
-  assert.equal(createTournament(teamNames(4), '  Kış Kupası ').title, 'Kış Kupası');
+test('setWinner validates and does not mutate', () => {
+  const s = createTournament(teamNames(11));
+  assert.throws(() => setWinner(s, 1, 0, 0), /rakibi/i);
+  assert.throws(() => setWinner(s, 0, 0, 2), /taraf/i);
+  const t = setWinner(s, 0, 0, 0);
+  assert.deepEqual(s.winners, {});
+  assert.equal(getWinnerSide(t, 0, 0), 0);
+  assert.equal(getWinner(t, 0, 0), 0);
 });
 
-test('winner advances; setWinner does not mutate', () => {
-  const s = createTournament(teamNames(16));
-  let t = setWinner(s, 0, 0, 1);
-  t = setWinner(t, 0, 1, 0);
-  assert.deepEqual(s.winners, {});
-  assert.deepEqual(getMatchTeams(t, 1, 0), [1, 2]);
-  assert.throws(() => setWinner(createTournament(teamNames(16)), 1, 0, 0), /rakibi/i);
+test('a winner that skips a round through a bye still clears the right results', () => {
+  // 11 teams: winner of round 1 match 2 gets the round-2 bye and goes straight to the final.
+  let s = playAll(createTournament(teamNames(11)));
+  assert.notEqual(getChampion(s), null);
+  assert.equal(countDependents(s, 1, 2), 1); // only the final
+  const before = getByeTeam(s, 2);
+  s = setWinner(s, 1, 2, 1);
+  assert.notEqual(getByeTeam(s, 2), before);
+  assert.equal(getChampion(s), null);
+  assert.equal(getWinner(s, 2, 0) !== null, true); // the other semi-final result stays
 });
 
 test('changing a winner clears dependent results only', () => {
@@ -128,35 +137,47 @@ test('clearResult and resetResults', () => {
   assert.equal(hasResults(createTournament(teamNames(16))), false);
 });
 
-test('updateTeams keeps results on rename, clears them when the count changes', () => {
-  const played = playAll(createTournament(teamNames(16)));
-  const renamed = updateTeams(played, ['Kartallar', ...teamNames(16).slice(1)], 'X');
-  assert.equal(renamed.teams[0], 'Kartallar');
-  assert.equal(getChampion(renamed), 0);
-  const grown = updateTeams(played, teamNames(18), 'X');
-  assert.equal(grown.teams.length, 18);
-  assert.deepEqual(grown.winners, {});
-  const fresh = updateTeams(null, ['A', 'B', 'C'], '');
-  assert.equal(fresh.teams.length, 3);
+test('createTournament fills empty names and clamps the count', () => {
+  const s = createTournament(['A', '  ', '', 'D']);
+  assert.deepEqual(s.teams, ['A', 'Takım 2', 'Takım 3', 'D']);
+  assert.equal(s.title, 'Turnuva Tablosu');
+  assert.equal(s.format, FORMAT);
+  assert.equal(createTournament(['Tek']).teams.length, 2);
+  assert.equal(createTournament(teamNames(80)).teams.length, 64);
+  assert.equal(createTournament(teamNames(4), '  Kış Kupası ').title, 'Kış Kupası');
 });
 
-test('normalize copes with Firebase-shaped and legacy data', () => {
+test('updateTeams keeps results on rename, clears them when the count changes', () => {
+  const played = playAll(createTournament(teamNames(11)));
+  const renamed = updateTeams(played, ['Kartallar', ...teamNames(11).slice(1)], 'X');
+  assert.equal(renamed.teams[0], 'Kartallar');
+  assert.deepEqual(renamed.winners, played.winners);
+  const grown = updateTeams(played, teamNames(12), 'X');
+  assert.equal(grown.teams.length, 12);
+  assert.deepEqual(grown.winners, {});
+  assert.equal(updateTeams(null, ['A', 'B', 'C'], '').teams.length, 3);
+});
+
+test('normalize copes with Firebase-shaped and older data', () => {
   assert.equal(normalize(null), null);
   assert.equal(normalize({ winners: {} }), null);
-  const obj = normalize({ teams: { 0: 'A', 1: 'B', 2: 'C' }, updatedAt: 5 });
+  const obj = normalize({ teams: { 0: 'A', 1: 'B', 2: 'C' }, updatedAt: 5, format: FORMAT });
   assert.deepEqual(obj.teams, ['A', 'B', 'C']);
   assert.deepEqual(obj.winners, {});
-  const legacy = normalize({ teams: teamNames(16), winners: { '0-0': 1, '0-1': 7, x: 0, '9-9': 1, '1-0': 0 } });
-  assert.deepEqual(legacy.winners, { '0-0': 1 });
-  // A stored result on a bye match is ignored
-  const withBye = normalize({ teams: teamNames(20), winners: { '0-0': 1 } });
-  assert.deepEqual(withBye.winners, {});
+  // Older 16-team data (no format field) keeps valid results; invalid ones are dropped.
+  const legacy16 = normalize({ teams: teamNames(16), winners: { '0-0': 1, '0-1': 7, x: 0, '9-9': 1, '1-0': 0 } });
+  assert.deepEqual(legacy16.winners, { '0-0': 1 });
+  // Older data with a non-power-of-two team count used a different layout: results are dropped.
+  const legacy20 = normalize({ teams: teamNames(20), winners: { '0-1': 0 } });
+  assert.deepEqual(legacy20.winners, {});
+  assert.equal(legacy20.format, FORMAT);
+  // Current format keeps its results.
+  const current = normalize({ teams: teamNames(11), winners: { '0-1': 0 }, format: FORMAT });
+  assert.deepEqual(current.winners, { '0-1': 0 });
 });
 
 test('shuffle keeps every element and does not mutate', () => {
   const arr = [1, 2, 3, 4, 5];
-  let seed = 1;
-  const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  assert.deepEqual([...shuffle(arr, rng)].sort(), [1, 2, 3, 4, 5]);
+  assert.deepEqual([...shuffle(arr, rng(1))].sort(), [1, 2, 3, 4, 5]);
   assert.deepEqual(arr, [1, 2, 3, 4, 5]);
 });

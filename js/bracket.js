@@ -1,132 +1,112 @@
 // Turnuva tablosu mantığı: saf fonksiyonlar, DOM veya Firebase bilgisi yok.
 //
-// Durum (State): { title, teams: string[2..64], winners: { "tur-maç": 0|1 }, updatedAt }
-// Tablo boyutu takım sayısından türetilir (2'nin bir sonraki kuvveti). Eksik yerler BAY'dır:
-// BAY'la eşleşen takım maçı oynamadan üst tura geçer. Üst turların takımları kaydedilmez,
-// her zaman kazananlardan türetilir.
+// Durum (State): { format, title, teams: string[2..64], winners: { "tur-maç": 0|1 }, updatedAt }
+//
+// Format 2 — tur tur eşleşme:
+//   Her turda takımlar sırayla ikişer eşleşir. Turdaki takım sayısı tekse SADECE 1 takım
+//   BAY geçer (rakipsiz, doğrudan sonraki tura çıkar):
+//     • İlk turda BAY'ı listedeki son takım alır.
+//     • BAY geçen takım bir sonraki turun ilk maçına yerleşir; böylece hiçbir takım
+//       iki kez BAY geçmez.
+//   Örnek 11 takım: 5 maç + 1 BAY → 3 maç → 1 maç + 1 BAY → Final.
+//
+// Üst turların takımları kaydedilmez, her zaman kazananlardan türetilir.
 
+export const FORMAT = 2;
 export const DEFAULT_TITLE = 'Turnuva Tablosu';
 export const MIN_TEAMS = 2;
 export const MAX_TEAMS = 64;
 
-// Sondan başa tur adları; 16+ takımda ilk tur her zaman "Başlangıç".
-const NAMES_FROM_END = ['Final', 'Yarı Final', 'Çeyrek Final', 'Son 16', 'Son 32', 'Son 64'];
-
 export function matchId(round, index) {
   return `${round}-${index}`;
-}
-
-export function bracketSize(teamCount) {
-  let size = 2;
-  while (size < teamCount) size *= 2;
-  return size;
-}
-
-const roundsCache = new Map();
-/** [{ name, matches }] — ilk turdan finale. */
-export function roundsForCount(teamCount) {
-  const size = bracketSize(teamCount);
-  if (!roundsCache.has(size)) {
-    const count = Math.log2(size);
-    const rounds = [];
-    for (let r = 0; r < count; r++) {
-      const fromEnd = count - 1 - r;
-      const name = r === 0 && count >= 4 ? 'Başlangıç' : NAMES_FROM_END[fromEnd];
-      rounds.push({ name, matches: size / 2 ** (r + 1) });
-    }
-    roundsCache.set(size, rounds);
-  }
-  return roundsCache.get(size);
-}
-
-export function getRounds(state) {
-  return roundsForCount(state.teams.length);
-}
-
-function bitReverse(value, bits) {
-  let out = 0;
-  for (let b = 0; b < bits; b++) out = (out << 1) | ((value >> b) & 1);
-  return out;
-}
-
-const slotsCache = new Map();
-/**
- * İlk turdaki yerleşim: uzunluğu tablo boyutu kadar, her eleman takım indeksi veya null (BAY).
- * BAY'lar bit-ters sırayla dağıtılır; böylece iki yarıya ve çeyreklere dengeli yayılır
- * ve hiçbir maçta iki BAY olmaz.
- */
-export function getSlots(teamCount) {
-  if (!slotsCache.has(teamCount)) {
-    const size = bracketSize(teamCount);
-    const matches = size / 2;
-    const bits = Math.log2(matches);
-    const byeMatches = new Set();
-    for (let k = 0; k < size - teamCount; k++) byeMatches.add(bitReverse(k, bits));
-    const slots = [];
-    let team = 0;
-    for (let m = 0; m < matches; m++) {
-      if (byeMatches.has(m)) slots.push(team++, null);
-      else slots.push(team++, team++);
-    }
-    slotsCache.set(teamCount, slots);
-  }
-  return slotsCache.get(teamCount);
-}
-
-/** Maç numarası: tüm turlar boyunca 1'den başlayarak. */
-export function matchNumber(state, round, index) {
-  const rounds = getRounds(state);
-  let n = index + 1;
-  for (let r = 0; r < round; r++) n += rounds[r].matches;
-  return n;
-}
-
-function cleanName(name, i) {
-  const s = typeof name === 'string' ? name.trim() : '';
-  return s || `Takım ${i + 1}`;
-}
-
-function cleanTitle(title) {
-  const s = typeof title === 'string' ? title.trim() : '';
-  return s || DEFAULT_TITLE;
 }
 
 function clampCount(n) {
   return Math.min(MAX_TEAMS, Math.max(MIN_TEAMS, n));
 }
 
-export function createTournament(names = [], title) {
-  const list = Array.isArray(names) ? names : [];
-  const count = clampCount(list.length);
-  return {
-    title: cleanTitle(title),
-    teams: Array.from({ length: count }, (_, i) => cleanName(list[i], i)),
-    winners: {},
-    updatedAt: Date.now(),
-  };
+function roundName(entrants, round) {
+  if (entrants === 2) return 'Final';
+  if (entrants <= 4) return 'Yarı Final';
+  if (entrants <= 8) return 'Çeyrek Final';
+  if (round === 0) return 'Başlangıç';
+  if (entrants <= 16) return 'Son 16';
+  if (entrants <= 32) return 'Son 32';
+  return 'Son 64';
 }
 
-/** İlk turda tam olarak bir tarafı boş olan maç. */
-export function isBye(state, round, index) {
-  if (round !== 0) return false;
-  const slots = getSlots(state.teams.length);
-  return (slots[index * 2] === null) !== (slots[index * 2 + 1] === null);
+const structureCache = new Map();
+/**
+ * Takım sayısına göre tablo yapısı (önbellekli):
+ *   rounds[r] = { name, entrants, matches: [[srcA, srcB], ...], bye: src|null }
+ *   src = { t } (ilk turdaki takım) veya { r, m } (r. turdaki m. maçın kazananı)
+ *   consumer[r][m] = { r, i } — bu maçın kazananının oynayacağı sonraki maç (BAY turu atlanır)
+ */
+export function getStructure(teamCount) {
+  const n = clampCount(teamCount);
+  if (structureCache.has(n)) return structureCache.get(n);
+
+  const rounds = [];
+  const winnerSrc = [];
+  let entrants = Array.from({ length: n }, (_, t) => ({ t }));
+  for (let r = 0; entrants.length > 1; r++) {
+    const count = entrants.length;
+    const matches = [];
+    for (let j = 0; j + 1 < count; j += 2) matches.push([entrants[j], entrants[j + 1]]);
+    const bye = count % 2 === 1 ? entrants[count - 1] : null;
+    rounds.push({ name: roundName(count, r), entrants: count, matches, bye });
+    winnerSrc.push(matches.map((_, m) => ({ r, m })));
+    entrants = bye ? [bye, ...winnerSrc[r]] : [...winnerSrc[r]];
+  }
+
+  // Her kaynağın oynadığı maç (bir kaynak tam olarak bir maçta oynar).
+  const playsIn = new Map();
+  rounds.forEach((round, r) => round.matches.forEach((pair, i) => pair.forEach((src) => playsIn.set(src, { r, i }))));
+  const consumer = winnerSrc.map((list) => list.map((src) => playsIn.get(src) ?? null));
+
+  const structure = { teamCount: n, rounds, consumer };
+  structureCache.set(n, structure);
+  return structure;
 }
 
-/** Takım indeksleri: [üst taraf, alt taraf]; belli değilse veya BAY ise null. */
+/** [{ name, entrants, matches (sayı), hasBye }] — ilk turdan finale. */
+export function getRounds(state) {
+  return getStructure(state.teams.length).rounds.map((round) => ({
+    name: round.name,
+    entrants: round.entrants,
+    matches: round.matches.length,
+    hasBye: round.bye !== null,
+  }));
+}
+
+/** Maç numarası: tüm turlar boyunca 1'den başlayarak (BAY'lar numaralanmaz). */
+export function matchNumber(state, round, index) {
+  const { rounds } = getStructure(state.teams.length);
+  let n = index + 1;
+  for (let r = 0; r < round; r++) n += rounds[r].matches.length;
+  return n;
+}
+
+function resolve(state, src) {
+  if (!src) return null;
+  if ('t' in src) return src.t;
+  return getWinner(state, src.r, src.m);
+}
+
+/** Takım indeksleri [üst, alt]; henüz belli değilse null. */
 export function getMatchTeams(state, round, index) {
-  if (round === 0) {
-    const slots = getSlots(state.teams.length);
-    return [slots[index * 2], slots[index * 2 + 1]];
-  }
-  return [getWinner(state, round - 1, index * 2), getWinner(state, round - 1, index * 2 + 1)];
+  const pair = getStructure(state.teams.length).rounds[round]?.matches[index];
+  if (!pair) return [null, null];
+  return [resolve(state, pair[0]), resolve(state, pair[1])];
 }
 
-/** Kazanan taraf (0/1) veya null. BAY maçında takımın tarafı otomatik kazanandır. */
+/** Bu turda BAY geçen takım (belli değilse veya turda BAY yoksa null). */
+export function getByeTeam(state, round) {
+  return resolve(state, getStructure(state.teams.length).rounds[round]?.bye ?? null);
+}
+
+/** Girilmiş kazanan taraf (0/1) veya null. */
 export function getWinnerSide(state, round, index) {
-  if (isBye(state, round, index)) {
-    return getMatchTeams(state, round, index)[0] !== null ? 0 : 1;
-  }
   const side = state.winners[matchId(round, index)];
   return side === 0 || side === 1 ? side : null;
 }
@@ -138,26 +118,29 @@ export function getWinner(state, round, index) {
   return getMatchTeams(state, round, index)[side] ?? null;
 }
 
+/** Bu maçın kazananının sonraki turlarda oynayacağı maçların kimlikleri (sırayla). */
+function downstream(state, round, index) {
+  const { consumer } = getStructure(state.teams.length);
+  const ids = [];
+  for (let next = consumer[round]?.[index]; next; next = consumer[next.r][next.i]) {
+    ids.push(matchId(next.r, next.i));
+  }
+  return ids;
+}
+
 /** Bu maçın sonucuna bağlı, sonucu girilmiş sonraki maçların sayısı. */
 export function countDependents(state, round, index) {
-  const total = getRounds(state).length;
-  let count = 0;
-  for (let r = round + 1, i = index >> 1; r < total; r++, i >>= 1) {
-    if (matchId(r, i) in state.winners) count++;
-  }
-  return count;
+  return downstream(state, round, index).filter((id) => id in state.winners).length;
 }
 
 function withoutDependents(state, round, index) {
-  const total = getRounds(state).length;
   const next = { ...state.winners };
-  for (let r = round + 1, i = index >> 1; r < total; r++, i >>= 1) delete next[matchId(r, i)];
+  downstream(state, round, index).forEach((id) => delete next[id]);
   return next;
 }
 
 export function setWinner(state, round, index, side) {
   if (side !== 0 && side !== 1) throw new Error('Geçersiz taraf');
-  if (isBye(state, round, index)) throw new Error('BAY maçında kazanan seçilmez');
   const [a, b] = getMatchTeams(state, round, index);
   if (a === null || b === null) throw new Error('Bu maçın rakibi henüz belli değil');
   const id = matchId(round, index);
@@ -174,11 +157,34 @@ export function clearResult(state, round, index) {
 }
 
 export function getChampion(state) {
-  return getWinner(state, getRounds(state).length - 1, 0);
+  const { rounds } = getStructure(state.teams.length);
+  return getWinner(state, rounds.length - 1, 0);
 }
 
 export function hasResults(state) {
   return Object.keys(state.winners).length > 0;
+}
+
+function cleanName(name, i) {
+  const s = typeof name === 'string' ? name.trim() : '';
+  return s || `Takım ${i + 1}`;
+}
+
+function cleanTitle(title) {
+  const s = typeof title === 'string' ? title.trim() : '';
+  return s || DEFAULT_TITLE;
+}
+
+export function createTournament(names = [], title) {
+  const list = Array.isArray(names) ? names : [];
+  const count = clampCount(list.length);
+  return {
+    format: FORMAT,
+    title: cleanTitle(title),
+    teams: Array.from({ length: count }, (_, i) => cleanName(list[i], i)),
+    winners: {},
+    updatedAt: Date.now(),
+  };
 }
 
 /**
@@ -191,6 +197,7 @@ export function updateTeams(state, names, title) {
   const sameCount = fresh.teams.length === state.teams.length;
   return {
     ...state,
+    format: FORMAT,
     title: fresh.title,
     teams: fresh.teams,
     winners: sameCount ? state.winners : {},
@@ -202,6 +209,8 @@ export function resetResults(state) {
   return { ...state, winners: {}, updatedAt: Date.now() };
 }
 
+const isPowerOfTwo = (n) => n > 0 && (n & (n - 1)) === 0;
+
 /**
  * Firebase/localStorage'dan gelen ham veriyi güvenli bir State'e çevirir.
  * Firebase boş nesneleri saklamaz ve dizileri nesne olarak döndürebilir.
@@ -212,18 +221,20 @@ export function normalize(raw) {
   if (keys.length === 0) return null;
   const count = clampCount(Math.max(...keys) + 1);
   const state = {
+    format: FORMAT,
     title: cleanTitle(raw.title),
     teams: Array.from({ length: count }, (_, i) => cleanName(raw.teams[i], i)),
     winners: {},
     updatedAt: Number(raw.updatedAt) || 0,
   };
-  const rawWinners = raw.winners && typeof raw.winners === 'object' ? raw.winners : {};
-  // Tur sırasıyla ekle; BAY maçlarını ve rakibi belli olmayan sonuçları at.
-  getRounds(state).forEach((round, r) => {
-    for (let i = 0; i < round.matches; i++) {
+  // Eski formatta 2'nin kuvveti olmayan sayılar farklı yerleşimdeydi: o sonuçlar geçersiz.
+  const sameLayout = raw.format === FORMAT || isPowerOfTwo(count);
+  const rawWinners = sameLayout && raw.winners && typeof raw.winners === 'object' ? raw.winners : {};
+  // Tur sırasıyla ekle; rakibi belli olmayan sonuçları at.
+  getStructure(count).rounds.forEach((round, r) => {
+    for (let i = 0; i < round.matches.length; i++) {
       const side = rawWinners[matchId(r, i)];
       if (side !== 0 && side !== 1) continue;
-      if (isBye(state, r, i)) continue;
       const [a, b] = getMatchTeams(state, r, i);
       if (a !== null && b !== null) state.winners[matchId(r, i)] = side;
     }

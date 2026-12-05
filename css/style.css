@@ -335,37 +335,21 @@ button, input { font: inherit; color: inherit; }
   clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
 }
 
-/* Grid: 7 card columns + 6 connector columns, mirrored around the Final.
-   Columns: 1 L-R1 · 2 link · 3 L-R2 · 4 link · 5 L-R3 · 6 link · 7 Final
-            · 8 link · 9 R-R3 · 10 link · 11 R-R2 · 12 link · 13 R-R1 */
+/* The bracket is a 1920×960 canvas (660 on the champion screen). js/layout.js
+   computes every card's position; cards are centred on their y. */
 .lv-bracket {
+  position: relative;
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns:
-    208px 52px 208px 52px 208px 52px 248px 52px 208px 52px 208px 52px 208px;
-  grid-template-rows: 64px 1fr;
-  padding: 28px 56px 36px;
 }
 
-.col-1  { grid-column: 1; }
-.col-2  { grid-column: 2; }
-.col-3  { grid-column: 3; }
-.col-4  { grid-column: 4; }
-.col-5  { grid-column: 5; }
-.col-6  { grid-column: 6; }
-.col-7  { grid-column: 7; }
-.col-8  { grid-column: 8; }
-.col-9  { grid-column: 9; }
-.col-10 { grid-column: 10; }
-.col-11 { grid-column: 11; }
-.col-12 { grid-column: 12; }
-.col-13 { grid-column: 13; }
+.lv-node {
+  position: absolute;
+  transform: translateY(-50%);
+}
 
-.round {
-  grid-row: 1 / span 2;
-  display: flex;
-  flex-direction: column;
+.lv-col-head {
+  position: absolute;
   min-width: 0;
 }
 
@@ -398,44 +382,35 @@ button, input { font: inherit; color: inherit; }
   white-space: nowrap;
 }
 
-/* Matches are centred in equal slots: centres sit at (2k+1)/2N of the column,
-   which is exactly where the connector SVG draws its stubs. */
-.round__matches {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-around;
-}
-
-.round--final .team {
+.match--final .team {
   height: 60px;
 }
 
-.round--final .team__name {
+.match--final .team__name {
   font-size: 32px;
 }
 
-.round--final .match__meta {
+.match--final .match__meta {
   height: 32px;
 }
 
-/* Connector columns: SVG in percent units, stroke kept at 2px. */
-.link {
-  grid-row: 2;
-  width: 100%;
-  height: 100%;
+/* Connector lines: one SVG over the whole canvas, drawn behind the cards. */
+.lv-links {
+  position: absolute;
+  left: 0;
+  top: 0;
   overflow: visible;
+  pointer-events: none;
 }
 
-.link path {
+.lv-links path {
   fill: none;
   stroke: var(--color-rule);
   stroke-width: 2;
   stroke-linecap: square;
-  vector-effect: non-scaling-stroke;
 }
 
-.link path.is-hot {
+.lv-links path.is-hot {
   stroke: var(--color-gold);
 }
 
@@ -516,9 +491,6 @@ button, input { font: inherit; color: inherit; }
 .screen--champion .lv-bracket {
   flex: none;
   height: 660px;
-  padding-top: 24px;
-  padding-bottom: 24px;
-  grid-template-rows: 52px 1fr;
 }
 
 .screen--champion .team {
@@ -538,11 +510,11 @@ button, input { font: inherit; color: inherit; }
   font-size: 12px;
 }
 
-.screen--champion .round--final .team {
+.screen--champion .match--final .team {
   height: 48px;
 }
 
-.screen--champion .round--final .team__name {
+.screen--champion .match--final .team__name {
   font-size: 26px;
 }
 
@@ -554,9 +526,6 @@ button, input { font: inherit; color: inherit; }
   font-size: 26px;
 }
 
-.screen--champion .round__matches {
-  padding-top: 0;
-}
 
 /* ---------- 7. Admin (mobile-first, 390px up) ---------- */
 .adm-body {
@@ -1249,11 +1218,6 @@ button, input { font: inherit; color: inherit; }
 
 /* Live bracket fit tweaks: wider cards, round count above the title,
    long team names step down in size instead of being cut off. */
-.lv-bracket {
-  grid-template-columns:
-    224px 36px 224px 36px 224px 36px 248px 36px 224px 36px 224px 36px 224px;
-}
-
 .round__head {
   flex-direction: column-reverse;
   align-items: flex-start;
@@ -1271,22 +1235,18 @@ button, input { font: inherit; color: inherit; }
 
 .team__name--long { font-size: 23px; }
 .team__name--xlong { font-size: 19px; }
-.round--final .team__name--long { font-size: 27px; }
-.round--final .team__name--xlong { font-size: 22px; }
+.match--final .team__name--long { font-size: 27px; }
+.match--final .team__name--xlong { font-size: 22px; }
 .screen--champion .team__name--long { font-size: 18px; }
 .screen--champion .team__name--xlong { font-size: 16px; }
-.screen--champion .round--final .team__name--long { font-size: 22px; }
-.screen--champion .round--final .team__name--xlong { font-size: 19px; }
+.screen--champion .match--final .team__name--long { font-size: 22px; }
+.screen--champion .match--final .team__name--xlong { font-size: 19px; }
 
 /* ==========================================================
    11. Variable team count (2–64): density levels and byes
    data-density on .lv-screen: 0 = up to 4 first-round matches per side column,
    1 = 8 (17–32 teams), 2 = 16 (33–64 teams).
    ========================================================== */
-.lv-bracket {
-  justify-content: center;
-}
-
 /* Byes: the team passes without playing; shown quieter than real matches. */
 .match--bye {
   opacity: 0.55;
@@ -1332,14 +1292,14 @@ button, input { font: inherit; color: inherit; }
 .lv-screen[data-density="2"] .round__count { font-size: 11px; }
 
 /* The final keeps a larger card in dense brackets. */
-.lv-screen[data-density="1"] .round--final .team,
-.lv-screen[data-density="2"] .round--final .team {
+.lv-screen[data-density="1"] .match--final .team,
+.lv-screen[data-density="2"] .match--final .team {
   height: 44px;
   padding: 0 10px;
 }
-.lv-screen[data-density="1"] .round--final .team__name,
-.lv-screen[data-density="2"] .round--final .team__name { font-size: 24px; }
-.lv-screen[data-density="2"] .round--final .match__meta { display: flex; height: 22px; }
+.lv-screen[data-density="1"] .match--final .team__name,
+.lv-screen[data-density="2"] .match--final .team__name { font-size: 24px; }
+.lv-screen[data-density="2"] .match--final .match__meta { display: flex; height: 22px; }
 
 /* Champion state compresses the bracket further. */
 .screen--champion[data-density="1"] .match__meta { display: none; }
@@ -1348,10 +1308,10 @@ button, input { font: inherit; color: inherit; }
 .screen--champion[data-density="2"] .team { height: 16px; }
 .screen--champion[data-density="2"] .team__name { font-size: 11px; }
 .screen--champion[data-density="2"] .team__seed { font-size: 9px; }
-.screen--champion[data-density="1"] .round--final .team,
-.screen--champion[data-density="2"] .round--final .team { height: 36px; }
-.screen--champion[data-density="1"] .round--final .team__name,
-.screen--champion[data-density="2"] .round--final .team__name { font-size: 20px; }
+.screen--champion[data-density="1"] .match--final .team,
+.screen--champion[data-density="2"] .match--final .team { height: 36px; }
+.screen--champion[data-density="1"] .match--final .team__name,
+.screen--champion[data-density="2"] .match--final .team__name { font-size: 20px; }
 
 /* Admin: editable team list */
 .adm-summary {
@@ -1445,4 +1405,17 @@ button, input { font: inherit; color: inherit; }
 
 .adm-match--bye {
   opacity: 0.6;
+}
+
+/* Admin: bye card rows are not buttons; duplicate team names are flagged. */
+.adm-match--bye .adm-team.adm-team--static:hover {
+  background: var(--color-row);
+}
+
+.adm-team--static {
+  cursor: default;
+}
+
+.adm-teamrow input.is-duplicate {
+  box-shadow: inset 0 0 0 2px var(--color-lose);
 }

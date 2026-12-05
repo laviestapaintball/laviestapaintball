@@ -1,26 +1,31 @@
 // Admin paneli: giriş, takım listesi (ekle/çıkar), kazanan seçimi, geri alma, sıfırlama.
 import {
-  MIN_TEAMS, MAX_TEAMS, DEFAULT_TITLE, bracketSize, getRounds, matchId, matchNumber,
-  getMatchTeams, getWinnerSide, isBye, setWinner, clearResult, countDependents,
+  MIN_TEAMS, MAX_TEAMS, DEFAULT_TITLE, getStructure, getRounds, matchId, matchNumber,
+  getMatchTeams, getByeTeam, getWinnerSide, setWinner, clearResult, countDependents,
   getChampion, hasResults, shuffle, updateTeams, resetResults,
-} from './bracket.js';
-import { createStore } from './store.js';
+} from './bracket.js?v=6';
+import { createStore } from './store.js?v=6';
 
 const DEFAULT_ROWS = 8;
-const SIZE_LABEL = { 2: '2’lik', 4: '4’lük', 8: '8’lik', 16: '16’lık', 32: '32’lik', 64: '64’lük' };
+// Firebase yazmayı önce bu telefonda uygular, sunucu onayı internet gelince gelir.
+// Onay bu süreden uzun sürerse panel kilitli kalmasın.
+const SLOW_SAVE_MS = 6000;
+const SLOW_LOGIN_MS = 12000;
 const UNDO_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>';
 const REMOVE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, '0');
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let store = null;
 let state = null;
 let signedIn = false;
 let activeRound = null; // seçili sekme; null = ilk veride otomatik seç
-let formNames = []; // düzenlenen takım listesi
+// Düzenlenen takım listesi. from = satırın kayıtlı listedeki sırası (yeni satırsa null);
+// kaydederken sıralar değiştiyse eşleşmeler de değişmiş demektir.
+let formRows = [];
 let formDirty = false; // admin formu düzenlerken gelen veri formu ezmesin
-let structureChanged = false; // takım eklendi/çıkarıldı/kura çekildi
 let busy = false;
 let toastTimer;
 
@@ -62,7 +67,6 @@ function firstOpenRound(s) {
   const rounds = getRounds(s);
   for (let r = 0; r < rounds.length; r++) {
     for (let i = 0; i < rounds[r].matches; i++) {
-      if (isBye(s, r, i)) continue;
       const [a, b] = getMatchTeams(s, r, i);
       if (a !== null && b !== null && !(matchId(r, i) in s.winners)) return r;
     }
@@ -87,23 +91,45 @@ function renderTabs(rounds) {
   });
 }
 
-function teamButton(r, i, side, teams, bye, winnerSide, playable) {
+function teamButton(r, i, side, teams, winnerSide, playable) {
   const t = teams[side];
   const has = t !== null;
-  const decided = winnerSide !== null;
+  const decided = winnerSide !== null && playable;
   const btn = el('button', 'adm-team');
   btn.type = 'button';
   btn.append(el('span', 'adm-team__seed', has ? pad(t + 1) : '—'));
-  btn.append(el('span', 'adm-team__name', has ? state.teams[t] : bye ? 'BAY' : '—'));
-  btn.append(el('span', 'adm-team__result', decided && has && !bye ? (winnerSide === side ? 'KAZANDI' : 'ELENDİ') : ''));
+  btn.append(el('span', 'adm-team__name', has ? state.teams[t] : '—'));
+  btn.append(el('span', 'adm-team__result', decided && has ? (winnerSide === side ? 'KAZANDI' : 'ELENDİ') : ''));
   if (!has) btn.classList.add('adm-team--empty');
-  else if (decided && !bye) btn.classList.add(winnerSide === side ? 'adm-team--won' : 'adm-team--lost');
+  else if (decided) btn.classList.add(winnerSide === side ? 'adm-team--won' : 'adm-team--lost');
   btn.disabled = busy || !playable;
   if (playable) {
     btn.setAttribute('aria-label', `${state.teams[t]} kazandı olarak işaretle`);
     btn.addEventListener('click', () => pickWinner(r, i, side));
   }
   return btn;
+}
+
+/** Turda takım sayısı tekse: rakipsiz geçen takımın kartı (tıklanmaz). */
+function byeCard(r, rounds) {
+  const team = getByeTeam(state, r);
+  const article = el('article', 'adm-match adm-match--bye');
+  article.dataset.state = 'bye';
+  const head = el('header', 'adm-match__head');
+  head.append(el('h3', '', 'BAY'));
+  head.append(el('span', 'adm-match__status adm-match__status--muted', team !== null ? 'Rakipsiz geçti' : 'Bekleniyor'));
+  const list = el('div', 'adm-match__teams');
+  const row = (seed, name, empty) => {
+    const div = el('div', `adm-team adm-team--static${empty ? ' adm-team--empty' : ''}`);
+    div.append(el('span', 'adm-team__seed', seed), el('span', 'adm-team__name', name), el('span', 'adm-team__result', ''));
+    return div;
+  };
+  list.append(
+    row(team !== null ? pad(team + 1) : '—', team !== null ? state.teams[team] : 'Önceki maç bekleniyor', team === null),
+    row('', r + 1 === rounds.length - 1 ? `Doğrudan finale geçer (Maç ${pad(matchNumber(state, r + 1, 0))})` : `Sonraki maçı: Maç ${pad(matchNumber(state, r + 1, 0))}`, true),
+  );
+  article.append(head, list);
+  return article;
 }
 
 function renderPanel(rounds) {
@@ -116,31 +142,27 @@ function renderPanel(rounds) {
   section.setAttribute('role', 'tabpanel');
 
   let decidedCount = 0;
-  let playableCount = 0;
   const grid = el('div', 'adm-matches');
   for (let i = 0; i < round.matches; i++) {
     const teams = getMatchTeams(state, r, i);
-    const bye = isBye(state, r, i);
     const winnerSide = getWinnerSide(state, r, i);
-    const decided = !bye && winnerSide !== null;
-    const playable = !bye && teams[0] !== null && teams[1] !== null;
-    if (!bye) playableCount++;
+    const playable = teams[0] !== null && teams[1] !== null;
+    const decided = playable && winnerSide !== null;
     if (decided) decidedCount++;
 
     const article = el('article', 'adm-match');
-    article.dataset.state = bye ? 'bye' : decided ? 'decided' : playable ? 'open' : 'waiting';
+    article.dataset.state = decided ? 'decided' : playable ? 'open' : 'waiting';
     if (playable && !decided) article.classList.add('adm-match--ready');
-    if (bye) article.classList.add('adm-match--bye');
 
     const head = el('header', 'adm-match__head');
     head.append(el('h3', '', `Maç ${pad(matchNumber(state, r, i))}`));
-    const statusText = bye ? 'BAY geçti' : decided ? 'Tamamlandı' : playable ? 'Kazananı seçin' : 'Bekleniyor';
+    const statusText = decided ? 'Tamamlandı' : playable ? 'Kazananı seçin' : 'Bekleniyor';
     const status = el('span', 'adm-match__status', statusText);
-    if (bye || (!decided && !playable)) status.classList.add('adm-match__status--muted');
+    if (!decided && !playable) status.classList.add('adm-match__status--muted');
     head.append(status);
 
     const list = el('div', 'adm-match__teams');
-    [0, 1].forEach((s) => list.append(teamButton(r, i, s, teams, bye, winnerSide, playable)));
+    [0, 1].forEach((s) => list.append(teamButton(r, i, s, teams, winnerSide, playable)));
     article.append(head, list);
 
     if (decided) {
@@ -156,10 +178,10 @@ function renderPanel(rounds) {
     }
     grid.append(article);
   }
+  if (round.hasBye) grid.append(byeCard(r, rounds));
 
   const title = el('h2', 'adm-section-title', round.name);
-  const byes = round.matches - playableCount;
-  title.append(el('span', '', `${playableCount} maç · ${decidedCount} sonuç girildi${byes ? ` · ${byes} BAY` : ''}`));
+  title.append(el('span', '', `${round.matches} maç · ${decidedCount} sonuç girildi${round.hasBye ? ' · 1 BAY' : ''}`));
   section.append(title);
 
   const champ = r === rounds.length - 1 ? getChampion(state) : null;
@@ -193,44 +215,61 @@ function render() {
 }
 
 // ── Takım listesi ───────────────────────────────────────────────────────────
-function filledNames() {
-  return formNames.map((n) => n.trim()).filter(Boolean);
+/** Adı girilmiş satırlar (boş satırlar sayılmaz). */
+function filledRows() {
+  return formRows.map((row) => ({ ...row, name: row.name.trim() })).filter((row) => row.name);
+}
+
+const nameKey = (name) => name.toLocaleLowerCase('tr').replace(/\s+/g, ' ');
+
+/** Birden fazla satırda geçen takım adları. */
+function duplicateNames(rows) {
+  const seen = new Map();
+  for (const row of rows) seen.set(nameKey(row.name), (seen.get(nameKey(row.name)) ?? 0) + 1);
+  return rows.filter((row) => seen.get(nameKey(row.name)) > 1).map((row) => row.name);
 }
 
 function renderSummary() {
-  const n = filledNames().length;
+  const rows = filledRows();
+  const n = rows.length;
   const summary = $('teamSummary');
   summary.replaceChildren();
   if (n < MIN_TEAMS) {
     summary.append(el('strong', '', `${n} takım`), ` · en az ${MIN_TEAMS} takım gerekli`);
   } else {
-    const size = bracketSize(n);
-    const byes = size - n;
-    summary.append(el('strong', '', `${n} takım`), ` · ${SIZE_LABEL[size]} tablo${byes ? ` · ${byes} takım BAY geçer` : ''}`);
+    const { rounds } = getStructure(n);
+    let text = ` · ${rounds.length} tur · ${n - 1} maç`;
+    if (n % 2 === 1) text += ` · ilk turda son sıradaki takım (${rows[n - 1].name}) BAY geçer`;
+    else if (rounds.some((round) => round.bye)) text += ' · tek sayıda takım kalan turlarda 1 takım BAY geçer';
+    summary.append(el('strong', '', `${n} takım`), text);
   }
-  $('addTeamBtn').disabled = busy || formNames.length >= MAX_TEAMS;
+  const dupes = new Set(duplicateNames(rows).map(nameKey));
+  $('teamList').querySelectorAll('input').forEach((input, i) => {
+    input.classList.toggle('is-duplicate', dupes.has(nameKey(formRows[i].name.trim())));
+  });
+  $('addTeamBtn').disabled = busy || formRows.length >= MAX_TEAMS;
 }
 
 function renderTeamList(focusIndex = null) {
   const list = $('teamList');
   list.replaceChildren();
-  formNames.forEach((name, i) => {
+  formRows.forEach((row, i) => {
     const li = el('li', 'adm-teamrow');
     li.append(el('span', 'adm-teamrow__no', pad(i + 1)));
     const input = el('input');
-    input.value = name;
+    input.value = row.name;
     input.maxLength = 40;
     input.placeholder = 'Takım adı';
     input.setAttribute('aria-label', `${i + 1}. takım`);
     input.addEventListener('input', () => {
-      formNames[i] = input.value;
+      formRows[i].name = input.value;
       markDirty();
       renderSummary();
     });
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        if (i === formNames.length - 1) addTeam();
+        if (i === formRows.length - 1) addTeam();
         else list.querySelectorAll('input')[i + 1]?.focus();
       }
     });
@@ -238,7 +277,7 @@ function renderTeamList(focusIndex = null) {
     remove.type = 'button';
     remove.innerHTML = REMOVE_ICON; // sabit ikon
     remove.setAttribute('aria-label', `${i + 1}. takımı çıkar`);
-    remove.disabled = busy || formNames.length <= MIN_TEAMS;
+    remove.disabled = busy || formRows.length <= MIN_TEAMS;
     remove.addEventListener('click', () => removeTeam(i));
     li.append(input, remove);
     list.append(li);
@@ -248,20 +287,18 @@ function renderTeamList(focusIndex = null) {
 }
 
 function addTeam() {
-  if (formNames.length >= MAX_TEAMS) {
+  if (formRows.length >= MAX_TEAMS) {
     toast(`En fazla ${MAX_TEAMS} takım eklenebilir`, true);
     return;
   }
-  formNames.push('');
-  structureChanged = true;
+  formRows.push({ name: '', from: null });
   markDirty();
-  renderTeamList(formNames.length - 1);
+  renderTeamList(formRows.length - 1);
 }
 
 function removeTeam(i) {
-  if (formNames.length <= MIN_TEAMS) return;
-  formNames.splice(i, 1);
-  structureChanged = true;
+  if (formRows.length <= MIN_TEAMS) return;
+  formRows.splice(i, 1);
   markDirty();
   renderTeamList();
 }
@@ -272,10 +309,11 @@ function markDirty() {
 }
 
 function fillForm(s) {
-  formNames = s ? [...s.teams] : Array(DEFAULT_ROWS).fill('');
+  formRows = s
+    ? s.teams.map((name, i) => ({ name, from: i }))
+    : Array.from({ length: DEFAULT_ROWS }, () => ({ name: '', from: null }));
   $('eventName').value = s && s.title !== DEFAULT_TITLE ? s.title : '';
   formDirty = false;
-  structureChanged = false;
   $('teamsHint').textContent = '';
   renderTeamList();
 }
@@ -286,7 +324,16 @@ async function save(next, message) {
   busy = true;
   render();
   try {
-    await store.save(next);
+    const pending = store.save(next);
+    const slow = await Promise.race([pending.then(() => false), wait(SLOW_SAVE_MS).then(() => true)]);
+    if (slow) {
+      toast('İnternet yavaş: değişiklik bu telefonda uygulandı, bağlantı gelince canlı ekrana gönderilecek.');
+      pending.then(() => message && toast(message)).catch((err) => {
+        console.error(err);
+        toast(errorText(err), true);
+      });
+      return true;
+    }
     if (message) toast(message);
     return true;
   } catch (err) {
@@ -308,9 +355,15 @@ function pickWinner(r, i, s) {
     if (n > 0 && !confirm(`Kazananı değiştirirsen sonraki turlardaki ${n} maç sonucu silinecek. Devam edilsin mi?`)) return;
   }
   const rounds = getRounds(state);
-  const winner = state.teams[getMatchTeams(state, r, i)[s]];
-  const message = r === rounds.length - 1 ? `Şampiyon: ${winner}` : `${winner} kazandı → ${rounds[r + 1].name}`;
-  save(setWinner(state, r, i, s), message);
+  const team = getMatchTeams(state, r, i)[s];
+  const winner = state.teams[team];
+  const next = setWinner(state, r, i, s);
+  let message = `Şampiyon: ${winner}`;
+  if (r < rounds.length - 1) {
+    const bye = getByeTeam(next, r + 1) === team;
+    message = bye ? `${winner} kazandı → ${rounds[r + 1].name} (BAY, rakipsiz geçer)` : `${winner} kazandı → ${rounds[r + 1].name}`;
+  }
+  save(next, message);
 }
 
 function undoMatch(r, i) {
@@ -321,15 +374,26 @@ function undoMatch(r, i) {
 }
 
 async function saveTeams() {
-  const names = filledNames();
+  const rows = filledRows();
+  const names = rows.map((row) => row.name);
   if (names.length < MIN_TEAMS) {
     toast(`En az ${MIN_TEAMS} takım adı gir`, true);
+    return;
+  }
+  if (names.length > MAX_TEAMS) {
+    toast(`En fazla ${MAX_TEAMS} takım olabilir`, true);
+    return;
+  }
+  const dupes = [...new Map(duplicateNames(rows).map((name) => [nameKey(name), name])).values()];
+  if (dupes.length) {
+    toast(`Aynı isimde birden fazla takım var: ${dupes.join(', ')}`, true);
     return;
   }
   const title = $('eventName').value;
   const starting = !state;
   let next = updateTeams(state, names, title);
-  const pairingsChange = state && (names.length !== state.teams.length || structureChanged);
+  // Bir takımın sırası değiştiyse (ekleme/çıkarma/kura) eşleşmeler de değişir.
+  const pairingsChange = Boolean(state) && (names.length !== state.teams.length || rows.some((row, i) => row.from !== i));
   if (pairingsChange && hasResults(state)) {
     const msg = `Takım listesi değişti (${state.teams.length} → ${names.length} takım). Eşleşmeler yeniden kurulacak ve girilen tüm maç sonuçları silinecek. Devam edilsin mi?`;
     if (!confirm(msg)) return;
@@ -349,13 +413,12 @@ async function saveTeams() {
 }
 
 function drawLots() {
-  const names = filledNames();
-  if (names.length < MIN_TEAMS) {
+  const rows = filledRows();
+  if (rows.length < MIN_TEAMS) {
     toast('Kura için en az 2 takım adı gir', true);
     return;
   }
-  formNames = shuffle(names);
-  structureChanged = true;
+  formRows = shuffle(rows);
   markDirty();
   renderTeamList();
   $('teamsHint').textContent = 'Kura çekildi. Uygunsa kaydet.';
@@ -379,6 +442,7 @@ function showBanner(text, isError = false) {
     const b = $(id);
     b.hidden = false;
     b.textContent = text;
+    b.dataset.kind = isError ? 'error' : 'info';
     b.classList.toggle('adm-banner--error', isError);
   }
 }
@@ -405,6 +469,18 @@ async function init() {
 
   if (store.mode === 'local') {
     showBanner('Test modu: Firebase bağlı değil. Değişiklikler sadece bu tarayıcıda saklanır.');
+  } else {
+    // Bağlantı koparsa haber ver (girilen sonuçlar kuyrukta bekler, bağlantı gelince gönderilir).
+    let everConnected = false;
+    store.onConnection((ok) => {
+      everConnected ||= ok;
+      const banner = $('modeBanner');
+      if (banner.dataset.kind === 'error') return;
+      banner.hidden = ok || !everConnected;
+      banner.dataset.kind = 'net';
+      banner.textContent = 'İnternet bağlantısı koptu. Girdiğin sonuçlar bu telefonda bekliyor, bağlantı gelince canlı ekrana gönderilecek.';
+      banner.classList.add('adm-banner--error');
+    });
   }
 
   $('loginForm').addEventListener('submit', async (e) => {
@@ -412,7 +488,13 @@ async function init() {
     $('loginError').textContent = '';
     $('loginBtn').disabled = true;
     try {
-      await store.signIn($('username').value, $('password').value);
+      const pending = store.signIn($('username').value, $('password').value);
+      const slow = await Promise.race([pending.then(() => false), wait(SLOW_LOGIN_MS).then(() => true)]);
+      if (slow) {
+        $('loginError').textContent = 'Sunucu yanıt vermiyor, internet bağlantını kontrol et. Bağlantı gelince giriş kendiliğinden tamamlanır.';
+        pending.then(() => { $('loginError').textContent = ''; }).catch((err) => { $('loginError').textContent = loginErrorText(err); });
+        return;
+      }
       $('password').value = '';
     } catch (err) {
       $('loginError').textContent = loginErrorText(err);
